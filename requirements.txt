@@ -1,0 +1,4 @@
+base58>=2.1.1
+segno>=1.6.1
+pytest>=8.0.0
+streamlit>=1.40.0
