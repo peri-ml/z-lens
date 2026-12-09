@@ -236,3 +236,11 @@ def test_mixed_ua_is_not_treated_as_transparent_only():
     )
     report = analyze_zip321_privacy(parsed)
     assert report.rating != PrivacyRating.TRANSPARENT_EXPOSURE
+
+
+def test_privacy_findings_include_basis_field():
+    from zlens.privacy import PoolEndpoint, analyze_pool_transition
+
+    rep = analyze_pool_transition(PoolEndpoint.SHIELDED_ORCHARD, PoolEndpoint.SHIELDED_ORCHARD)
+    assert rep.findings
+    assert any(f.basis == "protocol" for f in rep.findings)

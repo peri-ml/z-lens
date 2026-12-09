@@ -50,6 +50,7 @@ class PrivacyFinding:
     severity: FindingSeverity
     title: str
     detail: str
+    basis: str = "app-heuristic"
 
     @property
     def description(self) -> str:
@@ -498,6 +499,7 @@ def analyze_pool_transition(sender: PoolEndpoint, receiver: PoolEndpoint) -> Pri
             PrivacyFinding(
                 severity=FindingSeverity.GOOD,
                 title="End-to-End Shielded Note Transfer",
+                basis="protocol",
                 detail=(
                     "Addresses, note values, and encrypted memos are protected by Zcash zero-knowledge proofs "
                     "and note ciphertext encryption."
@@ -572,6 +574,7 @@ def analyze_pool_transition(sender: PoolEndpoint, receiver: PoolEndpoint) -> Pri
                 PrivacyFinding(
                     severity=FindingSeverity.WARNING,
                     title="ZIP 320 Two-Transaction Deshielding Requirement",
+                    basis="spec",
                     detail=(
                         "ZIP 320 TEX addresses decode to a standard transparent P2PKH address and require "
                         "transparent-only inputs. A compliant wallet cannot spend shielded notes directly to a "
