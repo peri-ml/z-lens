@@ -51,3 +51,22 @@ def test_cli_addr_and_memo_commands(capsys):
     dec_out = json.loads(capsys.readouterr().out)
     assert dec_out["is_valid"] is True
     assert dec_out["decoded_text"] == "Hello Zcash"
+
+
+def test_cli_addr_memo_and_build_stdin(monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", type("FakeStdin", (), {"read": lambda self: SAPLING_TEST})())
+    assert main(["addr", "--stdin"]) == 0
+    addr_payload = json.loads(capsys.readouterr().out)
+    assert addr_payload["is_valid"] is True
+
+    monkeypatch.setattr("sys.stdin", type("FakeStdin", (), {"read": lambda self: "SGVsbG8gWmNhc2g"})())
+    assert main(["memo", "decode", "--stdin"]) == 0
+    memo_payload = json.loads(capsys.readouterr().out)
+    assert memo_payload["is_valid"] is True
+    assert memo_payload["decoded_text"] == "Hello Zcash"
+
+    monkeypatch.setattr("sys.stdin", type("FakeStdin", (), {"read": lambda self: SAPLING_TEST})())
+    assert main(["build", "--stdin", "--amount", "0.25"]) == 0
+    build_payload = json.loads(capsys.readouterr().out)
+    assert build_payload["is_valid"] is True
+    assert "amount=0.25" in build_payload["uri"]

@@ -191,3 +191,48 @@ def test_pool_transition_cross_pool_and_same_pool_shielded():
     cross_pool = analyze_pool_transition(PoolEndpoint.SHIELDED_SAPLING, PoolEndpoint.SHIELDED_ORCHARD)
     assert cross_pool.rating == PrivacyRating.BOUNDARY_CROSSING_FLOW
     assert any("turnstile" in f.title.lower() for f in cross_pool.findings)
+
+
+def test_mixed_ua_is_not_treated_as_transparent_only():
+    from zlens.addresses import AddressKind, AddressValidationResult, Network, ValidationDepth
+    from zlens.zip321 import Zip321ParseResult, Zip321Recipient
+
+    mixed_addr = AddressValidationResult(
+        address="u1fakeorchardandtransparent",
+        is_valid=True,
+        kind=AddressKind.UNIFIED_REV0,
+        network=Network.TESTNET,
+        checksum_scheme="Bech32m",
+        checksum_verified=True,
+        validation_depth=ValidationDepth.F4JUMBLE_AND_TLV,
+        is_transparent=True,
+        is_shielded_capable=True,
+        has_transparent_receiver=True,
+        is_transparent_only=False,
+        summary="Testnet UA with Orchard + transparent receiver",
+    )
+    assert mixed_addr.has_transparent_receiver is True
+    assert mixed_addr.is_transparent_only is False
+
+    parsed = Zip321ParseResult(
+        is_valid=True,
+        raw_uri="zcash:u1fakeorchardandtransparent?amount=0.1",
+        network=Network.TESTNET,
+        recipients=[
+            Zip321Recipient(
+                index=0,
+                address="u1fakeorchardandtransparent",
+                address_validation=mixed_addr,
+                amount_zec=None,
+                amount_zatoshis=None,
+                memo_raw_b64=None,
+                memo_validation=None,
+                label=None,
+                message=None,
+            )
+        ],
+        total_zec=0,
+        total_zatoshis=0,
+    )
+    report = analyze_zip321_privacy(parsed)
+    assert report.rating != PrivacyRating.TRANSPARENT_EXPOSURE

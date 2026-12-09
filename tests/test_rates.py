@@ -28,3 +28,11 @@ def test_estimate_fiat_zero_and_invalid_inputs():
 
     with pytest.raises(ValueError):
         estimate_fiat_from_zatoshis(100_000_000, zec_usd_rate=Decimal("0"))
+
+
+def test_convert_rejects_overflow_underscores_and_non_ascii_digits():
+    from zlens.rates import convert_fiat_or_zec_to_zec
+
+    for bad in ("1E999999999", "1_000", "١٢٣", "-5", "abc"):
+        res = convert_fiat_or_zec_to_zec(bad, "USD")
+        assert res.is_valid is False
