@@ -9,7 +9,7 @@ import sys
 from decimal import Decimal, InvalidOperation
 from typing import Literal, Sequence
 
-from zlens.addresses import validate_zcash_address
+from zlens.addresses import detect_secret_or_mnemonic, validate_zcash_address
 from zlens.compat import get_wallet_compatibility_notes
 from zlens.memo import decode_zip321_memo, encode_zip321_memo
 from zlens.privacy import analyze_zip321_privacy
@@ -92,6 +92,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print('Usage: python -m zlens inspect "zcash:<address>?..." (or --stdin)', file=sys.stderr)
             return 2
 
+        secret_err = detect_secret_or_mnemonic(uri)
+        if secret_err:
+            print(json.dumps({"is_valid": False, "errors": [secret_err]}, indent=2))
+            return 1
         parsed = parse_zip321_uri(uri)
         audit = analyze_zip321_privacy(parsed)
         output = {
@@ -100,6 +104,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             "total_zec": str(parsed.total_zec),
             "total_zatoshis": parsed.total_zatoshis,
             "recipient_count": len(parsed.recipients),
+            "recipients": [
+                {
+                    "index": r.index,
+                    "address": r.address,
+                    "kind": r.address_validation.kind.value,
+                    "validation_depth": r.address_validation.validation_depth.value,
+                    "receivers": [
+                        {
+                            "typecode": rx.typecode,
+                            "kind": rx.kind_name,
+                            "byte_len": len(rx.payload),
+                            "is_shielded": rx.is_shielded,
+                            "is_transparent": rx.is_transparent,
+                        }
+                        for rx in (r.address_validation.receivers or [])
+                    ],
+                }
+                for r in parsed.recipients
+            ],
             "errors": parsed.errors,
             "warnings": parsed.warnings,
             "wallet_compatibility": get_wallet_compatibility_notes(parsed),
@@ -118,6 +141,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not addr_val:
             print('Usage: python -m zlens addr <address> (or --stdin)', file=sys.stderr)
             return 2
+        secret_err = detect_secret_or_mnemonic(addr_val)
+        if secret_err:
+            print(json.dumps({"is_valid": False, "errors": [secret_err]}, indent=2))
+            return 1
         res = validate_zcash_address(addr_val)
         print(
             json.dumps(
@@ -129,7 +156,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "checksum_verified": res.checksum_verified,
                     "validation_depth": res.validation_depth.value,
                     "is_transparent": res.is_transparent,
+                    "has_transparent_receiver": res.has_transparent_receiver,
+                    "is_transparent_only": res.is_transparent_only,
                     "is_shielded_capable": res.is_shielded_capable,
+                    "receivers": [
+                        {
+                            "typecode": rx.typecode,
+                            "kind": rx.kind_name,
+                            "byte_len": len(rx.payload),
+                            "is_shielded": rx.is_shielded,
+                            "is_transparent": rx.is_transparent,
+                        }
+                        for rx in (res.receivers or [])
+                    ],
                     "summary": res.summary,
                     "errors": res.errors,
                 },

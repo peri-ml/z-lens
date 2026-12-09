@@ -733,7 +733,26 @@ def validate_zcash_address(address: str) -> AddressValidationResult:
     )
 
 
+_SECRET_PREFIXES = (
+    "secret-extended-key-",
+    "secret-spending-key-",
+    "uview",
+    "zxviews",
+    "zviews",
+    "xprv",
+)
 
 
-
-
+def detect_secret_or_mnemonic(text: str) -> str | None:
+    if not isinstance(text, str):
+        return None
+    stripped = text.strip()
+    if not stripped:
+        return None
+    lower = stripped.lower()
+    if any(lower.startswith(prefix) for prefix in _SECRET_PREFIXES):
+        return "Refused: input resembles a secret key or viewing key. Z-Lens never processes or echoes keys or seed phrases."
+    words = stripped.split()
+    if len(words) in (12, 15, 18, 21, 24) and all(w.isalpha() and w.islower() for w in words):
+        return "Refused: input resembles a recovery seed phrase/mnemonic. Z-Lens never processes or echoes secrets."
+    return None
