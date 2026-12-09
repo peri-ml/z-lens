@@ -131,7 +131,14 @@ def analyze_zip321_privacy(parsed: Zip321ParseResult) -> PrivacyAuditReport:
     transparent_recipients = [
         r
         for r in parsed.recipients
-        if r.address_validation.is_transparent or r.address_validation.kind == AddressKind.TEX
+        if (
+            (
+                r.address_validation.is_transparent_only
+                if r.address_validation.is_transparent_only is not None
+                else bool(r.address_validation.is_transparent and not r.address_validation.is_shielded_capable)
+            )
+            or r.address_validation.kind == AddressKind.TEX
+        )
     ]
     tex_recipients = [
         r for r in parsed.recipients if r.address_validation.kind == AddressKind.TEX

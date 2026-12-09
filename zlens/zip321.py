@@ -432,7 +432,12 @@ def parse_zip321_uri(uri: str) -> Zip321ParseResult:
                     f"{'; '.join(memo_result.errors)}"
                 )
 
-            if address_result.is_valid and address_result.is_transparent:
+            tx_only = (
+                address_result.is_transparent_only
+                if address_result.is_transparent_only is not None
+                else bool(address_result.is_transparent and not address_result.is_shielded_capable)
+            )
+            if address_result.is_valid and tx_only:
                 errors.append(
                     f"Recipient{suffix} uses a transparent/TEX address, "
                     "which cannot receive a memo."
@@ -519,7 +524,7 @@ def build_zip321_uri(
 
         address = spec.address
         address_valid = False
-        address_is_transparent = False
+        address_is_transparent_only = False
         if (
             not isinstance(address, str)
             or not address
@@ -536,7 +541,11 @@ def build_zip321_uri(
                 )
             else:
                 address_valid = True
-                address_is_transparent = address_result.is_transparent
+                address_is_transparent_only = (
+                    address_result.is_transparent_only
+                    if address_result.is_transparent_only is not None
+                    else bool(address_result.is_transparent and not address_result.is_shielded_capable)
+                )
                 if index == 0:
                     primary_address = address
                 else:
@@ -564,7 +573,7 @@ def build_zip321_uri(
             if not isinstance(spec.memo_text, str):
                 errors.append(f"Recipient{suffix} memo_text must be a string.")
             elif spec.memo_text != "":
-                if address_valid and address_is_transparent:
+                if address_valid and address_is_transparent_only:
                     errors.append(
                         f"Recipient{suffix} transparent/TEX address cannot receive a memo."
                     )

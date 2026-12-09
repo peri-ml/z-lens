@@ -66,6 +66,18 @@ class AddressValidationResult:
     summary: str
     receivers: List[UnifiedReceiver] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
+    has_transparent_receiver: Optional[bool] = None
+    is_transparent_only: Optional[bool] = None
+
+    def __post_init__(self) -> None:
+        has_tx = self.is_transparent if self.has_transparent_receiver is None else bool(self.has_transparent_receiver)
+        tx_only = (
+            bool(self.is_transparent and not self.is_shielded_capable)
+            if self.is_transparent_only is None
+            else bool(self.is_transparent_only)
+        )
+        object.__setattr__(self, "has_transparent_receiver", has_tx)
+        object.__setattr__(self, "is_transparent_only", tx_only)
 
 
 # --- Base58Check Prefix Table (2-byte version prefixes) ---
@@ -653,6 +665,8 @@ def validate_zcash_address(address: str) -> AddressValidationResult:
                 checksum_scheme="Bech32m",
                 checksum_verified=True,
                 validation_depth=ValidationDepth.F4JUMBLE_AND_TLV,
+                has_transparent_receiver=has_transparent,
+                is_transparent_only=False,
                 is_transparent=has_transparent,
                 is_shielded_capable=has_shielded,
                 summary=(

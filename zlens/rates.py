@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
 from typing import Literal, Optional
+
+_STRICT_DEC_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
+_MAX_DEC_LEN = 64
 
 DEFAULT_ZEC_USD_RATE = Decimal("40.00")
 DEFAULT_USD_KZT_RATE = Decimal("500.00")
@@ -99,7 +103,7 @@ def convert_fiat_or_zec_to_zec(
             error=str(exc),
         )
 
-    if not isinstance(raw_amount, str) or not raw_amount.strip():
+    if not isinstance(raw_amount, str):
         return ZecConversionResult(
             is_valid=False,
             source_currency=currency,
@@ -110,9 +114,21 @@ def convert_fiat_or_zec_to_zec(
             kzt_amount=None,
             error="Amount must be a non-empty number.",
         )
+    cleaned = raw_amount.strip()
+    if not cleaned or len(cleaned) > _MAX_DEC_LEN or not _STRICT_DEC_RE.fullmatch(cleaned):
+        return ZecConversionResult(
+            is_valid=False,
+            source_currency=currency,
+            zec_amount=None,
+            zec_param_str=None,
+            zatoshis=None,
+            usd_amount=None,
+            kzt_amount=None,
+            error="Invalid numeric amount.",
+        )
 
     try:
-        val = Decimal(raw_amount.strip())
+        val = Decimal(cleaned)
     except InvalidOperation:
         return ZecConversionResult(
             is_valid=False,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from decimal import Decimal, InvalidOperation
 from typing import Literal, Sequence
@@ -22,8 +23,13 @@ from zlens.zip321 import RecipientBuildSpec, build_zip321_uri, parse_zip321_uri
 
 
 def _parse_decimal_rate(raw: str, name: str) -> Decimal:
+    if not isinstance(raw, str):
+        raise ValueError(f"Invalid {name} rate: {raw!r}")
+    cleaned = raw.strip()
+    if not cleaned or len(cleaned) > 64 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", cleaned):
+        raise ValueError(f"Invalid {name} rate: {raw!r}")
     try:
-        val = Decimal(raw.strip())
+        val = Decimal(cleaned)
     except InvalidOperation as exc:
         raise ValueError(f"Invalid {name} rate: {raw!r}") from exc
     if not val.is_finite() or val <= 0:
@@ -43,14 +49,17 @@ def _build_parser() -> argparse.ArgumentParser:
     p_inspect.add_argument("--stdin", action="store_true", help="Read URI from stdin instead of argv")
 
     p_addr = sub.add_parser("addr", help="Validate a Zcash address envelope")
-    p_addr.add_argument("address", help="Zcash address to inspect")
+    p_addr.add_argument("address", nargs="?", help="Zcash address to inspect (or pass --stdin)")
+    p_addr.add_argument("--stdin", action="store_true", help="Read address from stdin instead of argv")
 
     p_memo = sub.add_parser("memo", help="Encode or decode a ZIP 321 memo")
     p_memo.add_argument("mode", choices=["encode", "decode"], help="Encode UTF-8 text or decode Base64URL")
-    p_memo.add_argument("value", help="Plaintext string (for encode) or unpadded Base64URL (for decode)")
+    p_memo.add_argument("value", nargs="?", help="Plaintext string (for encode) or unpadded Base64URL (for decode)")
+    p_memo.add_argument("--stdin", action="store_true", help="Read value from stdin instead of argv")
 
     p_build = sub.add_parser("build", help="Build and validate a ZIP 321 payment URI")
-    p_build.add_argument("address", help="Recipient Zcash address")
+    p_build.add_argument("address", nargs="?", help="Recipient Zcash address (or pass --stdin)")
+    p_build.add_argument("--stdin", action="store_true", help="Read address from stdin instead of argv")
     p_build.add_argument("--amount", help="Amount in ZEC, USD, or KZT")
     p_build.add_argument(
         "--currency",
@@ -105,7 +114,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if parsed.is_valid else 1
 
     if args.command == "addr":
-        res = validate_zcash_address(args.address)
+        addr_val = sys.stdin.read().strip() if getattr(args, "stdin", False) else args.address
+        if not addr_val:
+            print('Usage: python -m zlens addr <address> (or --stdin)', file=sys.stderr)
+            return 2
+        res = validate_zcash_address(addr_val)
         print(
             json.dumps(
                 {
@@ -126,8 +139,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if res.is_valid else 1
 
     if args.command == "memo":
+        memo_val = sys.stdin.read() if getattr(args, "stdin", False) else args.value
+        if memo_val is None:
+            print('Usage: python -m zlens memo <encode|decode> <value> (or --stdin)', file=sys.stderr)
+            return 2
         if args.mode == "encode":
-            enc = encode_zip321_memo(args.value)
+            enc = encode_zip321_memo(memo_val)
             print(
                 json.dumps(
                     {
@@ -143,7 +160,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 0 if enc.is_valid else 1
 
-        dec = decode_zip321_memo(args.value)
+        dec = decode_zip321_memo(memo_val.strip() if getattr(args, "stdin", False) else memo_val)
         print(
             json.dumps(
                 {
@@ -161,6 +178,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if dec.is_valid else 1
 
     if args.command == "build":
+        build_addr = sys.stdin.read().strip() if getattr(args, "stdin", False) else args.address
+        if not build_addr:
+            print('Usage: python -m zlens build <address> [options] (or --stdin)', file=sys.stderr)
+            return 2
         try:
             zec_usd = _parse_decimal_rate(args.zec_usd, "ZEC/USD")
             usd_kzt = _parse_decimal_rate(args.usd_kzt, "USD/KZT")
@@ -203,7 +224,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         uri, parsed = build_zip321_uri(
             [
                 RecipientBuildSpec(
-                    address=args.address,
+                    address=build_addr,
                     amount_zec=amount_param,
                     memo_text=args.memo,
                     label=args.label,
