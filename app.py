@@ -1,14 +1,15 @@
-"""Z-Lens — Zcash ZIP 321 Payment Request Studio & Privacy Posture Auditor."""
+﻿"""Z-Lens — Zcash ZIP 321 Payment Request Studio & Privacy Posture Auditor."""
 
 from __future__ import annotations
 
 import io
+from decimal import Decimal, InvalidOperation
 from typing import List
 
 import qrcode
 import streamlit as st
 
-from zlens.addresses import ValidationDepth, validate_zcash_address
+from zlens.addresses import validate_zcash_address
 from zlens.memo import MAX_MEMO_BYTES, decode_zip321_memo, encode_zip321_memo
 from zlens.privacy import (
     FindingSeverity,
@@ -18,7 +19,18 @@ from zlens.privacy import (
     analyze_pool_transition,
     analyze_zip321_privacy,
 )
-from zlens.zip321 import RecipientBuildSpec, build_zip321_uri, parse_zip321_uri
+from zlens.rates import (
+    DEFAULT_USD_KZT_RATE,
+    DEFAULT_ZEC_USD_RATE,
+    convert_fiat_or_zec_to_zec,
+    estimate_fiat_from_zatoshis,
+)
+from zlens.zip321 import (
+    RecipientBuildSpec,
+    Zip321ParseResult,
+    build_zip321_uri,
+    parse_zip321_uri,
+)
 
 st.set_page_config(
     page_title="Z-Lens | Zcash ZIP 321 & Privacy Studio",
@@ -44,25 +56,101 @@ SAMPLE_INVALID_TRANSPARENT_MEMO = (
     "&memo=VGhpcyBpcyBhIHNpbXBsZSBtZW1vLg"
 )
 
+DEFAULT_SAPLING_TEST = (
+    "ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez"
+)
 
-def _render_privacy_report(report: PrivacyAuditReport) -> None:
-    """Render a structured PrivacyAuditReport in Streamlit."""
-    col1, col2 = st.columns([1, 3])
-    with col1:
-        st.metric("Posture Classification", report.rating.value.replace("_", " ").title())
-    with col2:
-        if report.rating in (
-            PrivacyRating.SHIELDED_CAPABLE_REQUEST,
-            PrivacyRating.CONDITIONAL_SHIELDED_FLOW,
-        ):
-            st.success(report.headline)
-        elif report.rating == PrivacyRating.BOUNDARY_CROSSING_FLOW:
-            st.warning(report.headline)
-        else:
-            st.error(report.headline)
+
+def _set_sample_uri(uri: str) -> None:
+    st.session_state["inspect_uri_input"] = uri
+
+
+def _wallet_compatibility_notes(parsed: Zip321ParseResult) -> List[str]:
+    """Return heuristic compatibility notes for common Zcash wallets (non-exhaustive)."""
+    if not parsed.is_valid or not parsed.recipients:
+        return []
+
+    notes: List[str] = []
+    if len(parsed.recipients) > 1:
+        notes.append(
+            "Multi-recipient URI (address.1+): Supported by ZIP 321-capable wallets such as Zashi, "
+            "though some wallets or older builds only process the primary recipient."
+        )
+    if any(r.address_validation.kind.value == "tex_transparent_source_only" for r in parsed.recipients):
+        notes.append(
+            "ZIP 320 TEX recipient (tex1...): Requires transparent inputs; wallets funding from shielded "
+            "funds must unshield first (two-step flow) and reject memos on TEX outputs."
+        )
+    if any(r.memo_raw_b64 is not None for r in parsed.recipients):
+        notes.append(
+            "Memo attached: Only delivered to shielded receivers (Orchard/Sapling); YWallet, Zashi, "
+            "and Nighthawk handle shielded memos differently depending on pool selection."
+        )
+    if any(r.address_validation.kind.value == "unified_rev0" for r in parsed.recipients):
+        notes.append(
+            "Unified Address (u1/utest1): Modern wallets (Zashi, YWallet, Edge, Nighthawk) negotiate "
+            "supported pools; inspect decoded TLV receivers to confirm shielded vs. transparent entries."
+        )
+    if not notes:
+        notes.append(
+            "Standard single-recipient request: Broadly compatible across ZIP 321-supporting Zcash wallets."
+        )
+    return notes
+
+
+def _render_finding(finding) -> None:
+    if finding.severity == FindingSeverity.GOOD:
+        st.success(f"**{finding.title}:** {finding.detail}")
+    elif finding.severity == FindingSeverity.INFO:
+        st.info(f"**{finding.title}:** {finding.detail}")
+    elif finding.severity == FindingSeverity.WARNING:
+        st.warning(f"**{finding.title}:** {finding.detail}")
+    else:
+        st.error(f"**{finding.title}:** {finding.detail}")
+
+
+def _render_privacy_report(
+    report: PrivacyAuditReport,
+    parsed_for_wallets: Zip321ParseResult | None = None,
+) -> None:
+    """Render a structured PrivacyAuditReport with full classification and top-level conclusions."""
+    rating_label = report.rating.value.replace("_", " ").title()
+
+    st.markdown(f"**Classification:** `{rating_label}`")
+    if report.rating in (
+        PrivacyRating.SHIELDED_CAPABLE_REQUEST,
+        PrivacyRating.CONDITIONAL_SHIELDED_FLOW,
+    ):
+        st.success(report.headline)
+    elif report.rating == PrivacyRating.BOUNDARY_CROSSING_FLOW:
+        st.warning(report.headline)
+    else:
+        st.error(report.headline)
+
+    # Surface key conclusions and highest-severity findings right away above the fold
+    key_findings = [
+        f for f in report.findings if f.severity in (FindingSeverity.HIGH_RISK, FindingSeverity.WARNING)
+    ] or report.findings
+
+    if key_findings:
+        st.markdown("#### Key Conclusions")
+        for finding in key_findings:
+            _render_finding(finding)
+
+    if parsed_for_wallets is not None:
+        wallet_notes = _wallet_compatibility_notes(parsed_for_wallets)
+        if wallet_notes:
+            with st.expander("Heuristic Wallet Compatibility Notes (Zashi, YWallet, Edge, Nighthawk)", expanded=False):
+                for note in wallet_notes:
+                    st.markdown(f"- {note}")
+
+    if len(key_findings) < len(report.findings):
+        with st.expander(f"All Audit Findings ({len(report.findings)})", expanded=False):
+            for finding in report.findings:
+                _render_finding(finding)
 
     if report.uri_surface_exposed:
-        with st.expander("Payment Request URI Surface Exposure (Pre-Broadcast / Off-Chain)", expanded=True):
+        with st.expander("Payment Request URI Surface Exposure (Pre-Broadcast / Off-Chain)", expanded=False):
             for item in report.uri_surface_exposed:
                 st.markdown(f"- {item}")
 
@@ -83,31 +171,33 @@ def _render_privacy_report(report: PrivacyAuditReport) -> None:
         else:
             st.caption("None")
 
-    st.markdown("**Audit Findings**")
-    for finding in report.findings:
-        if finding.severity == FindingSeverity.GOOD:
-            st.success(f"**{finding.title}:** {finding.detail}")
-        elif finding.severity == FindingSeverity.INFO:
-            st.info(f"**{finding.title}:** {finding.detail}")
-        elif finding.severity == FindingSeverity.WARNING:
-            st.warning(f"**{finding.title}:** {finding.detail}")
-        else:
-            st.error(f"**{finding.title}:** {finding.detail}")
+
+def _generate_qr_png(data: str) -> bytes | None:
+    try:
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=8,
+            border=3,
+        )
+        qr.add_data(data)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="black", back_color="white")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        return None
 
 
-def _generate_qr_png(data: str) -> bytes:
-    qr = qrcode.QRCode(
-        version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_M,
-        box_size=8,
-        border=3,
-    )
-    qr.add_data(data)
-    qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return buf.getvalue()
+def _parse_positive_decimal_with_status(raw_val: str, fallback: Decimal) -> tuple[Decimal, bool]:
+    try:
+        parsed = Decimal(raw_val.strip())
+        if parsed.is_finite() and parsed > 0:
+            return parsed, True
+        return fallback, False
+    except (InvalidOperation, AttributeError):
+        return fallback, False
 
 
 # --- Header ---
@@ -116,6 +206,23 @@ st.caption(
     "Spec-compliant ZIP 321 payment request parser, multi-pool address envelope validator "
     "(Transparent, Sapling, Unified Rev 0, ZIP 320 TEX), 512-byte memo codec, and privacy posture auditor."
 )
+
+with st.expander("Offline Reference Fiat Rates (USD & KZT)", expanded=False):
+    rc1, rc2 = st.columns(2)
+    with rc1:
+        zec_usd_input = st.text_input("ZEC -> USD Reference Rate", value=str(DEFAULT_ZEC_USD_RATE))
+    with rc2:
+        usd_kzt_input = st.text_input("USD -> KZT Reference Rate", value=str(DEFAULT_USD_KZT_RATE))
+    active_zec_usd, zec_usd_ok = _parse_positive_decimal_with_status(zec_usd_input, DEFAULT_ZEC_USD_RATE)
+    active_usd_kzt, usd_kzt_ok = _parse_positive_decimal_with_status(usd_kzt_input, DEFAULT_USD_KZT_RATE)
+    if not zec_usd_ok or not usd_kzt_ok:
+        st.warning(
+            f"Invalid or non-positive rate entered; using fallback rates: "
+            f"1 ZEC = ${active_zec_usd} USD | 1 USD = {active_usd_kzt} KZT."
+        )
+    st.caption(
+        f"Offline estimate rates active: 1 ZEC = ${active_zec_usd} USD | 1 USD = {active_usd_kzt} KZT."
+    )
 
 tab_inspect, tab_build, tab_tools, tab_pools = st.tabs(
     [
@@ -137,11 +244,19 @@ with tab_inspect:
 
     pcol1, pcol2, _ = st.columns([1, 1, 2])
     with pcol1:
-        if st.button("Load Valid Multi-Recipient Sample", use_container_width=True):
-            st.session_state["inspect_uri_input"] = SAMPLE_VALID_MULTI
+        st.button(
+            "Load Valid Multi-Recipient Sample",
+            use_container_width=True,
+            on_click=_set_sample_uri,
+            args=(SAMPLE_VALID_MULTI,),
+        )
     with pcol2:
-        if st.button("Load Invalid TEX+Memo Sample", use_container_width=True):
-            st.session_state["inspect_uri_input"] = SAMPLE_INVALID_TRANSPARENT_MEMO
+        st.button(
+            "Load Invalid TEX+Memo Sample",
+            use_container_width=True,
+            on_click=_set_sample_uri,
+            args=(SAMPLE_INVALID_TRANSPARENT_MEMO,),
+        )
 
     uri_input = st.text_area(
         "ZIP 321 URI (`zcash:...`)",
@@ -152,6 +267,11 @@ with tab_inspect:
 
     if uri_input:
         result = parse_zip321_uri(uri_input)
+        fiat = estimate_fiat_from_zatoshis(
+            result.total_zatoshis,
+            zec_usd_rate=active_zec_usd,
+            usd_kzt_rate=active_usd_kzt,
+        )
 
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("Spec Status", "VALID" if result.is_valid else "INVALID")
@@ -159,49 +279,65 @@ with tab_inspect:
         m3.metric("Recipients", str(len(result.recipients)))
         m4.metric("Total ZEC", f"{result.total_zec} ZEC ({result.total_zatoshis:,} zats)")
 
+        st.caption(
+            f"Offline Estimate: ~${fiat.usd_amount:,.2f} USD / ~{fiat.kzt_amount:,.2f} KZT "
+            f"(at ${fiat.zec_usd_rate}/ZEC and {fiat.usd_kzt_rate} KZT/USD)."
+        )
+
+        st.divider()
+        st.markdown("### Privacy Posture Audit & Key Conclusions")
+        audit = analyze_zip321_privacy(result)
+        _render_privacy_report(audit, parsed_for_wallets=result)
+
         if result.errors:
             st.markdown("### Validation Errors")
             for err in result.errors:
-                st.error(err)
+                st.code(err, language="text")
 
         if result.warnings:
             st.markdown("### Protocol Warnings & Verification Scope")
             for warn in result.warnings:
-                st.warning(warn)
+                st.code(warn, language="text")
 
         if result.recipients:
             st.markdown("### Decoded Recipients")
             for rec in result.recipients:
                 idx_label = "Primary (index 0)" if rec.index == 0 else f"Recipient .{rec.index}"
-                with st.expander(f"{idx_label} — {rec.address[:28]}...", expanded=True):
+                with st.expander(f"{idx_label} — recipient #{rec.index}", expanded=True):
                     st.code(rec.address, language="text")
-                    st.write(
-                        f"**Address Type:** `{rec.address_validation.kind.value}` | "
-                        f"**Checksum:** `{rec.address_validation.checksum_scheme}` | "
-                        f"**Verification Depth:** `{rec.address_validation.validation_depth.value}`"
+                    st.caption(
+                        f"Address Type: {rec.address_validation.kind.value} | "
+                        f"Checksum: {rec.address_validation.checksum_scheme} | "
+                        f"Verification Depth: {rec.address_validation.validation_depth.value}"
                     )
                     if rec.amount_zec is not None:
-                        st.write(f"**Amount:** `{rec.amount_zec} ZEC` (`{rec.amount_zatoshis:,}` zatoshis)")
+                        st.caption(f"Amount: {rec.amount_zec} ZEC ({rec.amount_zatoshis:,} zatoshis)")
                     if rec.label is not None:
-                        st.write(f"**Label:** {rec.label}")
+                        st.caption("Label:")
+                        st.code(rec.label, language="text")
                     if rec.message is not None:
-                        st.write(f"**Message:** {rec.message}")
+                        st.caption("Message:")
+                        st.code(rec.message, language="text")
                     if rec.memo_validation is not None:
                         if rec.memo_validation.is_valid:
-                            st.write(
-                                f"**Memo ({rec.memo_validation.byte_length} / {MAX_MEMO_BYTES} bytes):**"
+                            st.caption(
+                                f"Memo ({rec.memo_validation.byte_length} / {MAX_MEMO_BYTES} bytes):"
                             )
-                            if rec.memo_validation.is_utf8 and rec.memo_validation.decoded_text is not None:
-                                st.info(rec.memo_validation.decoded_text)
+                            if (
+                                rec.memo_validation.is_utf8
+                                and rec.memo_validation.decoded_text is not None
+                            ):
+                                st.code(rec.memo_validation.decoded_text, language="text")
                             else:
-                                st.info(f"Binary Memo (Hex): `{rec.memo_validation.hex_preview}`")
+                                st.code(
+                                    f"Binary Memo (Hex): {rec.memo_validation.hex_preview}",
+                                    language="text",
+                                )
                         else:
-                            st.error(f"Invalid Memo: {'; '.join(rec.memo_validation.errors)}")
-
-        st.divider()
-        st.markdown("### Privacy Posture Audit")
-        audit = analyze_zip321_privacy(result)
-        _render_privacy_report(audit)
+                            st.code(
+                                f"Invalid Memo: {'; '.join(rec.memo_validation.errors)}",
+                                language="text",
+                            )
 
 # ==============================================================================
 # TAB 2: ZIP 321 URI & QR BUILDER
@@ -211,27 +347,54 @@ with tab_build:
     num_recipients = st.number_input("Number of Recipients", min_value=1, max_value=5, value=1, step=1)
 
     specs: List[RecipientBuildSpec] = []
+    amount_input_errors: List[str] = []
+
     for i in range(int(num_recipients)):
         title = "Primary Recipient (Path)" if i == 0 else f"Additional Recipient .{i}"
         with st.container(border=True):
             st.markdown(f"**{title}**")
-            c_addr, c_amt = st.columns([3, 1])
+            c_addr, c_curr, c_amt = st.columns([3, 1, 1.5])
             with c_addr:
                 addr_val = st.text_input(
                     f"Zcash Address #{i + 1}",
-                    value=(
-                        "ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez"
-                        if i == 0
-                        else ""
-                    ),
+                    value=DEFAULT_SAPLING_TEST if i == 0 else "",
                     key=f"build_addr_{i}",
                 )
+            with c_curr:
+                curr_val = st.selectbox(
+                    f"Unit #{i + 1}",
+                    ["ZEC", "USD", "KZT"],
+                    index=0,
+                    key=f"build_curr_{i}",
+                )
             with c_amt:
-                amt_val = st.text_input(
-                    f"Amount (ZEC) #{i + 1}",
+                amt_raw = st.text_input(
+                    f"Amount ({curr_val}) #{i + 1}",
                     value="0.5" if i == 0 else "",
                     key=f"build_amt_{i}",
                 )
+
+            resolved_zec_str: str | None = None
+            if amt_raw.strip() != "":
+                conv = convert_fiat_or_zec_to_zec(
+                    amt_raw,
+                    currency=curr_val,  # type: ignore[arg-type]
+                    zec_usd_rate=active_zec_usd,
+                    usd_kzt_rate=active_usd_kzt,
+                )
+                if conv.is_valid and conv.zec_param_str is not None:
+                    resolved_zec_str = conv.zec_param_str
+                    if curr_val != "ZEC":
+                        st.caption(
+                            f"Converted {amt_raw.strip()} {curr_val} -> {conv.zec_param_str} ZEC "
+                            f"({conv.zatoshis:,} zats; ~${conv.usd_amount} USD / ~{conv.kzt_amount} KZT, offline estimate)"
+                        )
+                        if conv.zatoshis == 0:
+                            st.warning("Fiat amount floors to 0 zatoshis at the current offline rate.")
+                else:
+                    msg = f"Recipient #{i + 1} amount error: {conv.error or 'Invalid amount.'}"
+                    amount_input_errors.append(msg)
+                    st.error(msg)
 
             c_lbl, c_msg = st.columns(2)
             with c_lbl:
@@ -244,13 +407,19 @@ with tab_build:
                 key=f"build_memo_{i}",
             )
             if memo_val:
-                byte_len = len(memo_val.encode("utf-8", errors="replace"))
-                st.caption(f"UTF-8 byte budget: {byte_len} / {MAX_MEMO_BYTES} bytes")
+                enc_preview = encode_zip321_memo(memo_val)
+                if enc_preview.is_valid:
+                    st.caption(
+                        f"UTF-8 byte budget: {enc_preview.byte_length} / {MAX_MEMO_BYTES} bytes "
+                        f"({enc_preview.remaining_bytes} remaining)"
+                    )
+                else:
+                    st.warning(f"Memo preview issue: {'; '.join(enc_preview.errors)}")
 
             specs.append(
                 RecipientBuildSpec(
                     address=addr_val,
-                    amount_zec=amt_val if amt_val != "" else None,
+                    amount_zec=resolved_zec_str,
                     memo_text=memo_val if memo_val != "" else None,
                     label=lbl_val if lbl_val != "" else None,
                     message=msg_val if msg_val != "" else None,
@@ -258,20 +427,32 @@ with tab_build:
             )
 
     if st.button("Generate & Validate ZIP 321 URI", type="primary"):
-        built_uri, built_val = build_zip321_uri(specs)
-        if built_uri is None or not built_val.is_valid:
-            st.error("Could not build valid ZIP 321 URI:")
-            for err in built_val.errors:
-                st.error(err)
+        if amount_input_errors:
+            st.error("Fix the amount conversion errors above before generating a ZIP 321 URI:")
+            for err in amount_input_errors:
+                st.code(err, language="text")
         else:
-            st.success("Valid Canonical ZIP 321 URI Generated!")
-            st.code(built_uri, language="text")
+            built_uri, built_val = build_zip321_uri(specs)
+            if built_uri is None or not built_val.is_valid:
+                st.error("Could not build valid ZIP 321 URI:")
+                for err in built_val.errors:
+                    st.code(err, language="text")
+            else:
+                st.success("Valid Canonical ZIP 321 URI Generated!")
+                st.code(built_uri, language="text")
 
-            qr_col, audit_col = st.columns([1, 2])
-            with qr_col:
-                st.image(_generate_qr_png(built_uri), caption="Scan with ZIP 321-compatible Zcash wallet")
-            with audit_col:
-                _render_privacy_report(analyze_zip321_privacy(built_val))
+                qr_bytes = _generate_qr_png(built_uri)
+                qr_col, audit_col = st.columns([1, 2])
+                with qr_col:
+                    if qr_bytes is not None:
+                        st.image(qr_bytes, caption="Scan with ZIP 321-compatible Zcash wallet")
+                    else:
+                        st.warning("URI is too long for a standard QR code; copy the URI string above.")
+                with audit_col:
+                    _render_privacy_report(
+                        analyze_zip321_privacy(built_val),
+                        parsed_for_wallets=built_val,
+                    )
 
 # ==============================================================================
 # TAB 3: ADDRESS ENVELOPE & 512-BYTE MEMO LAB
@@ -292,25 +473,29 @@ with tab_tools:
             else:
                 st.error(ares.summary)
                 for err in ares.errors:
-                    st.error(err)
+                    st.code(err, language="text")
 
-            st.json(
-                {
-                    "is_valid": ares.is_valid,
-                    "kind": ares.kind.value,
-                    "network": ares.network.value,
-                    "checksum_scheme": ares.checksum_scheme,
-                    "checksum_verified": ares.checksum_verified,
-                    "validation_depth": ares.validation_depth.value,
-                    "is_transparent": ares.is_transparent,
-                    "is_shielded_capable": ares.is_shielded_capable,
-                }
-            )
-            if ares.validation_depth == ValidationDepth.OUTER_ENVELOPE_ONLY:
-                st.info(
-                    "Note: Outer Bech32/Bech32m envelope and payload length are verified. "
-                    "Internal curve points and F4Jumble TLV receivers are not inspected in MVP."
-                )
+            payload_summary = {
+                "is_valid": ares.is_valid,
+                "kind": ares.kind.value,
+                "network": ares.network.value,
+                "checksum_scheme": ares.checksum_scheme,
+                "checksum_verified": ares.checksum_verified,
+                "validation_depth": ares.validation_depth.value,
+                "is_transparent": ares.is_transparent,
+                "is_shielded_capable": ares.is_shielded_capable,
+                "receivers": [
+                    {
+                        "typecode": r.typecode,
+                        "kind_name": r.kind_name,
+                        "byte_length": len(r.raw_bytes),
+                        "is_shielded": r.is_shielded,
+                        "is_transparent": r.is_transparent,
+                    }
+                    for r in ares.receivers
+                ],
+            }
+            st.json(payload_summary)
 
     with col_memo:
         st.subheader("ZIP 321 512-Byte Memo Codec")
@@ -327,7 +512,7 @@ with tab_tools:
                 height=100,
             )
             enc_res = encode_zip321_memo(raw_text)
-            st.progress(min(1.0, enc_res.byte_length / MAX_MEMO_BYTES))
+            st.progress(min(1.0, max(0.0, enc_res.byte_length / MAX_MEMO_BYTES)))
             st.write(
                 f"**Characters:** `{enc_res.char_count}` | "
                 f"**UTF-8 Bytes:** `{enc_res.byte_length} / {MAX_MEMO_BYTES}` | "
@@ -338,7 +523,7 @@ with tab_tools:
                 st.code(enc_res.encoded_base64url, language="text")
             else:
                 for err in enc_res.errors:
-                    st.error(err)
+                    st.code(err, language="text")
         else:
             b64_text = st.text_input(
                 "Unpadded Base64URL Memo String",
@@ -354,7 +539,7 @@ with tab_tools:
                     st.code(dec_res.hex_preview or "", language="text")
             else:
                 for err in dec_res.errors:
-                    st.error(err)
+                    st.code(err, language="text")
 
 # ==============================================================================
 # TAB 4: POOL-TO-POOL PRIVACY SIMULATOR

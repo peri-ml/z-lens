@@ -35,7 +35,7 @@ def test_official_zip321_single_recipient_with_memo_and_label():
     assert r0.memo_validation.decoded_text == "This is a simple memo."
     assert r0.label == "Coffee Shop"
     assert r0.message == "Order #42"
-    assert any("outer envelope verified" in w.lower() for w in res.warnings)
+    assert not any("unified address" in w.lower() for w in res.warnings)
 
 
 def test_uppercase_scheme_and_query_only_primary_address():
@@ -215,3 +215,52 @@ def test_build_zip321_uri_roundtrip_and_strict_validation():
     )
     assert bad_type_uri is None
     assert bad_type_val.is_valid is False
+
+
+def test_sapling_and_transparent_multi_recipient_no_false_ua_warning():
+    uri = (
+        f"zcash:{SAPLING_TEST}?amount=1.25"
+        f"&address.1={TRANSPARENT_TEST}&amount.1=0.05"
+    )
+    parsed = parse_zip321_uri(uri)
+    assert parsed.is_valid is True
+    assert not any("unified address" in w.lower() for w in parsed.warnings)
+
+
+def test_unified_address_outer_envelope_warning_scoped_to_ua(monkeypatch):
+    import zlens.zip321 as zip321_mod
+    from zlens.addresses import AddressKind, AddressValidationResult, ValidationDepth
+
+    ua_addr = "u1testplaceholderaddress"
+    fake_res = AddressValidationResult(
+        address=ua_addr,
+        is_valid=True,
+        kind=AddressKind.UNIFIED_REV0,
+        network=Network.TESTNET,
+        checksum_scheme="Bech32m",
+        checksum_verified=True,
+        validation_depth=ValidationDepth.OUTER_ENVELOPE_ONLY,
+        is_transparent=False,
+        is_shielded_capable=True,
+        summary="Synthetic outer-envelope-only UA test result",
+    )
+
+    real_validate = zip321_mod.validate_zcash_address
+
+    def _stub_validate(addr: str):
+        if addr == ua_addr:
+            return fake_res
+        return real_validate(addr)
+
+    monkeypatch.setattr(zip321_mod, "validate_zcash_address", _stub_validate)
+    parsed = zip321_mod.parse_zip321_uri(f"zcash:{ua_addr}?amount=0.25")
+    assert parsed.is_valid is True
+    assert any("unified address" in w.lower() for w in parsed.warnings)
+
+
+def test_sapling_uri_warning_regression():
+    res = parse_zip321_uri(
+        f"zcash:{SAPLING_TEST}?amount=0.5&address.1={TRANSPARENT_TEST}&amount.1=0.25"
+    )
+    assert res.is_valid is True
+    assert not any("unified address" in w.lower() for w in res.warnings)

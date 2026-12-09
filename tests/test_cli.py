@@ -1,0 +1,53 @@
+﻿"""Unit tests for Z-Lens CLI subcommands (`python -m zlens ...`)."""
+
+import json
+
+from zlens.__main__ import main
+
+SAPLING_TEST = "ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez"
+
+
+def test_cli_inspect_valid_uri_and_bad_usage(capsys):
+    rc_bad = main([])
+    assert rc_bad == 2
+    err_out = capsys.readouterr().err
+    assert "Usage:" in err_out
+
+    uri = f"zcash:{SAPLING_TEST}?amount=1.5&memo=VGhpcyBpcyBhIHNpbXBsZSBtZW1vLg"
+    rc_ok = main(["inspect", uri])
+    assert rc_ok == 0
+    stdout = capsys.readouterr().out
+    payload = json.loads(stdout)
+    assert payload["is_valid"] is True
+    assert payload["network"] == "testnet"
+    assert payload["total_zatoshis"] == 150_000_000
+
+
+def test_cli_inspect_stdin(monkeypatch, capsys):
+    uri = f"zcash:{SAPLING_TEST}?amount=0.5"
+    monkeypatch.setattr("sys.stdin", type("FakeStdin", (), {"read": lambda self: uri})())
+    rc = main(["inspect", "--stdin"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["is_valid"] is True
+    assert payload["total_zatoshis"] == 50_000_000
+
+
+def test_cli_addr_and_memo_commands(capsys):
+    rc_addr = main(["addr", SAPLING_TEST])
+    assert rc_addr == 0
+    addr_out = json.loads(capsys.readouterr().out)
+    assert addr_out["is_valid"] is True
+    assert addr_out["kind"] == "sapling_shielded"
+
+    rc_enc = main(["memo", "encode", "Hello Zcash"])
+    assert rc_enc == 0
+    enc_out = json.loads(capsys.readouterr().out)
+    assert enc_out["is_valid"] is True
+    assert enc_out["encoded_base64url"] == "SGVsbG8gWmNhc2g"
+
+    rc_dec = main(["memo", "decode", enc_out["encoded_base64url"]])
+    assert rc_dec == 0
+    dec_out = json.loads(capsys.readouterr().out)
+    assert dec_out["is_valid"] is True
+    assert dec_out["decoded_text"] == "Hello Zcash"

@@ -25,6 +25,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote
 
 from zlens.addresses import (
+    AddressKind,
     AddressValidationResult,
     Network,
     ValidationDepth,
@@ -35,12 +36,13 @@ from zlens.memo import (
     decode_zip321_memo,
     encode_zip321_memo,
 )
+from zlens.rates import format_canonical_zec
 
 ZATOSHIS_PER_ZEC = 100_000_000
 MAX_ZEC_SUPPLY = Decimal("21000000")
 MAX_ZATOSHIS = 21_000_000 * ZATOSHIS_PER_ZEC
 
-_AMOUNT_RE = re.compile(r"[0-9]+(?:\.[0-9]{1,8})?")
+_AMOUNT_RE = re.compile(r"^[0-9]+(?:\.[0-9]{1,8})?$")
 _PARAM_INDEX_RE = re.compile(r"[1-9][0-9]{0,3}")
 _PARAM_NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9+-]*")
 _PARAM_KEY_RE = re.compile(
@@ -184,7 +186,7 @@ def _decode_qchar_text(
 
         if char == "%":
             try:
-                encoded_bytes.append(int(raw_value[i + 1:i + 3], 16))
+                encoded_bytes.append(int(raw_value[i + 1 : i + 3], 16))
             except ValueError:
                 return None, f"{parameter_name} contains an invalid percent escape."
             i += 3
@@ -267,6 +269,8 @@ def parse_zip321_uri(uri: str) -> Zip321ParseResult:
 
     if "?" in rest:
         path_address, query_string = rest.split("?", 1)
+        if not query_string:
+            return _result(uri, ["Empty query string after '?' is not permitted."])
     else:
         path_address, query_string = rest, ""
 
@@ -394,7 +398,8 @@ def parse_zip321_uri(uri: str) -> Zip321ParseResult:
             networks_seen.add(address_result.network)
 
             if (
-                address_result.validation_depth
+                address_result.kind == AddressKind.UNIFIED_REV0
+                and address_result.validation_depth
                 == ValidationDepth.OUTER_ENVELOPE_ONLY
             ):
                 warnings.append(
@@ -503,6 +508,7 @@ def build_zip321_uri(
     errors: List[str] = []
     query_parts: List[str] = []
     primary_address = ""
+    running_zatoshis = 0
 
     for index, spec in enumerate(recipients):
         suffix = "" if index == 0 else f".{index}"
@@ -540,12 +546,18 @@ def build_zip321_uri(
             if not isinstance(spec.amount_zec, str):
                 errors.append(f"Recipient{suffix} amount_zec must be a string.")
             elif spec.amount_zec != "":
-                _, _, amount_error = parse_zip321_amount(spec.amount_zec)
-                if amount_error:
-                    errors.append(f"Recipient{suffix} amount error: {amount_error}")
+                parsed_amt, parsed_zats, amount_error = parse_zip321_amount(spec.amount_zec)
+                if amount_error or parsed_amt is None or parsed_zats is None:
+                    errors.append(
+                        f"Recipient{suffix} amount error: "
+                        f"{amount_error or 'Invalid amount.'}"
+                    )
                 else:
+                    running_zatoshis += parsed_zats
+                    if running_zatoshis > MAX_ZATOSHIS:
+                        errors.append("Combined ZEC amount exceeds 21,000,000 ZEC.")
                     query_parts.append(
-                        f"amount{suffix}={spec.amount_zec}"
+                        f"amount{suffix}={format_canonical_zec(parsed_amt)}"
                     )
 
         if spec.memo_text is not None:

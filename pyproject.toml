@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "z-lens"
+version = "1.0.0"
+description = "Zcash ZIP 321 payment request builder, validator, address/F4Jumble inspector, and privacy posture auditor."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "peri-ml" }
+]
+dependencies = [
+    "streamlit>=1.38.0",
+    "qrcode[pil]>=7.4.2",
+    "base58>=2.1.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+zlens = "zlens.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["zlens*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
