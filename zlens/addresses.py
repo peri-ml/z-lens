@@ -439,7 +439,7 @@ def validate_zcash_address(address: str) -> AddressValidationResult:
             validation_depth=ValidationDepth.UNSUPPORTED_DRAFT,
             is_transparent=False,
             is_shielded_capable=lower.startswith("zu"),
-            summary="Detected ZIP 316 Revision 2 (Draft) Unified Address prefix â€” unsupported in MVP.",
+            summary="Detected ZIP 316 Revision 2 (Draft) Unified Address prefix — unsupported in MVP.",
             errors=[
                 "ZIP 316 Revision 2 (Draft) prefixes (zu/tu) are not validated as Active Revision 0 in Z-Lens MVP."
             ],
@@ -507,7 +507,7 @@ def validate_zcash_address(address: str) -> AddressValidationResult:
             validation_depth=ValidationDepth.COMPLETE_SYNTACTIC,
             is_transparent=True,
             is_shielded_capable=False,
-            summary=f"{label} â€” Base58Check checksum and 20-byte hash length verified.",
+            summary=f"{label} — Base58Check checksum and 20-byte hash length verified.",
         )
 
     # 3. Bech32 / Bech32m addresses (Sapling, Unified Rev 0, ZIP 320 TEX)
@@ -561,7 +561,7 @@ def validate_zcash_address(address: str) -> AddressValidationResult:
                 is_transparent=False,
                 is_shielded_capable=True,
                 summary=(
-                    f"{'Mainnet' if network == Network.MAINNET else 'Testnet'} Sapling Shielded Address â€” "
+                    f"{'Mainnet' if network == Network.MAINNET else 'Testnet'} Sapling Shielded Address — "
                     "Bech32 checksum and 43-byte payload verified (internal Jubjub curve point not inspected)."
                 ),
             )
@@ -670,7 +670,7 @@ def validate_zcash_address(address: str) -> AddressValidationResult:
                 is_transparent=has_transparent,
                 is_shielded_capable=has_shielded,
                 summary=(
-                    f"{'Mainnet' if network == Network.MAINNET else 'Testnet'} Unified Address (ZIP 316 Rev 0) â€” "
+                    f"{'Mainnet' if network == Network.MAINNET else 'Testnet'} Unified Address (ZIP 316 Rev 0) — "
                     f"Bech32m, F4Jumble^-1, and TLV receivers decoded [{rx_summary}]{rx_note}; "
                     "structural decoding only (not curve/key proof or wallet selection)."
                 ),
@@ -710,7 +710,7 @@ def validate_zcash_address(address: str) -> AddressValidationResult:
                 is_transparent=True,
                 is_shielded_capable=False,
                 summary=(
-                    f"{'Mainnet' if network == Network.MAINNET else 'Testnet'} ZIP 320 TEX Address â€” "
+                    f"{'Mainnet' if network == Network.MAINNET else 'Testnet'} ZIP 320 TEX Address — "
                     "Bech32m checksum and 20-byte P2PKH payload verified (transparent-source-only; memos forbidden)."
                 ),
             )
@@ -738,8 +738,12 @@ _SECRET_PREFIXES = (
     "secret-spending-key-",
     "uview",
     "zxviews",
+    "zxviewtestsapling",
+    "zivks",
+    "uivk",
     "zviews",
     "xprv",
+    "xpub",
 )
 
 
@@ -752,7 +756,21 @@ def detect_secret_or_mnemonic(text: str) -> str | None:
     lower = stripped.lower()
     if any(lower.startswith(prefix) for prefix in _SECRET_PREFIXES):
         return "Refused: input resembles a secret key or viewing key. Z-Lens never processes or echoes keys or seed phrases."
-    words = stripped.split()
-    if len(words) in (12, 15, 18, 21, 24) and all(w.isalpha() and w.islower() for w in words):
-        return "Refused: input resembles a recovery seed phrase/mnemonic. Z-Lens never processes or echoes secrets."
+    compact = "".join(stripped.split())
+    if len(compact) in (64, 66) and all(ch in "0123456789abcdefABCDEF" for ch in compact):
+        return "Refused: input resembles a raw hex seed or private key."
+    if (
+        51 <= len(stripped) <= 52
+        and stripped[0] in ("5", "K", "L")
+        and stripped.isalnum()
+    ):
+        return "Refused: input resembles a WIF private key."
+    try:
+        from mnemonic import Mnemonic
+
+        words = stripped.lower().split()
+        if len(words) in (12, 15, 18, 21, 24) and Mnemonic("english").check(" ".join(words)):
+            return "Refused: input resembles a recovery seed phrase/mnemonic. Z-Lens never processes or echoes secrets."
+    except (ImportError, ValueError):
+        pass
     return None

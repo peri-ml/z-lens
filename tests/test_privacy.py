@@ -235,7 +235,8 @@ def test_mixed_ua_is_not_treated_as_transparent_only():
         total_zatoshis=0,
     )
     report = analyze_zip321_privacy(parsed)
-    assert report.rating != PrivacyRating.TRANSPARENT_EXPOSURE
+    assert report.rating == PrivacyRating.BOUNDARY_CROSSING_FLOW
+    assert any("transparent receiver" in f.title.lower() for f in report.findings)
 
 
 def test_privacy_findings_include_basis_field():

@@ -71,6 +71,14 @@ def test_mixed_case_bech32_is_rejected():
     assert "mixes uppercase and lowercase" in res.errors[0]
 
 
+def test_address_summaries_do_not_contain_mojibake():
+    from pathlib import Path
+
+    source = Path(__file__).parents[1] / "zlens" / "addresses.py"
+    text = source.read_text(encoding="utf-8")
+    assert "â" not in text
+
+
 def test_zip316_rev2_draft_prefix_detection():
     res_zu = validate_zcash_address("zu1exampledraftaddress0000000000000000000000000")
     assert res_zu.is_valid is False

@@ -1,4 +1,4 @@
-﻿"""Z-Lens — Zcash ZIP 321 Payment Request Studio & Privacy Posture Auditor."""
+"""Z-Lens — Zcash ZIP 321 Payment Request Studio & Privacy Posture Auditor."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import qrcode
 import streamlit as st
 
 from zlens.addresses import validate_zcash_address
+from zlens.addresses import detect_secret_or_mnemonic
 from zlens.memo import MAX_MEMO_BYTES, decode_zip321_memo, encode_zip321_memo
 from zlens.privacy import (
     FindingSeverity,
@@ -20,6 +21,8 @@ from zlens.privacy import (
     analyze_zip321_privacy,
 )
 from zlens.rates import (
+    DEFAULT_RATE_QUOTE_DATE,
+    DEFAULT_RATE_SOURCE_NOTE,
     DEFAULT_USD_KZT_RATE,
     DEFAULT_ZEC_USD_RATE,
     convert_fiat_or_zec_to_zec,
@@ -99,14 +102,15 @@ def _wallet_compatibility_notes(parsed: Zip321ParseResult) -> List[str]:
 
 
 def _render_finding(finding) -> None:
+    basis_label = str(getattr(finding, "basis", "app-heuristic"))
     if finding.severity == FindingSeverity.GOOD:
-        st.success(f"**{finding.title}:** {finding.detail}")
+        st.success(f"**{finding.title}** `basis: {basis_label}`: {finding.detail}")
     elif finding.severity == FindingSeverity.INFO:
-        st.info(f"**{finding.title}:** {finding.detail}")
+        st.info(f"**{finding.title}** `basis: {basis_label}`: {finding.detail}")
     elif finding.severity == FindingSeverity.WARNING:
-        st.warning(f"**{finding.title}:** {finding.detail}")
+        st.warning(f"**{finding.title}** `basis: {basis_label}`: {finding.detail}")
     else:
-        st.error(f"**{finding.title}:** {finding.detail}")
+        st.error(f"**{finding.title}** `basis: {basis_label}`: {finding.detail}")
 
 
 def _render_privacy_report(
@@ -221,7 +225,8 @@ with st.expander("Offline Reference Fiat Rates (USD & KZT)", expanded=False):
             f"1 ZEC = ${active_zec_usd} USD | 1 USD = {active_usd_kzt} KZT."
         )
     st.caption(
-        f"Offline estimate rates active: 1 ZEC = ${active_zec_usd} USD | 1 USD = {active_usd_kzt} KZT."
+        f"Offline estimate rates active: 1 ZEC = ${active_zec_usd} USD | 1 USD = {active_usd_kzt} KZT. "
+        f"Reference date: {DEFAULT_RATE_QUOTE_DATE}. {DEFAULT_RATE_SOURCE_NOTE}"
     )
 
 tab_inspect, tab_build, tab_tools, tab_pools = st.tabs(
@@ -266,6 +271,10 @@ with tab_inspect:
     )
 
     if uri_input:
+        secret_err = detect_secret_or_mnemonic(uri_input)
+        if secret_err:
+            st.error(secret_err)
+            st.stop()
         result = parse_zip321_uri(uri_input)
         fiat = estimate_fiat_from_zatoshis(
             result.total_zatoshis,
@@ -360,6 +369,10 @@ with tab_build:
                     value=DEFAULT_SAPLING_TEST if i == 0 else "",
                     key=f"build_addr_{i}",
                 )
+                if addr_val:
+                    secret_err = detect_secret_or_mnemonic(addr_val)
+                    if secret_err:
+                        st.error(secret_err)
             with c_curr:
                 curr_val = st.selectbox(
                     f"Unit #{i + 1}",
@@ -407,6 +420,10 @@ with tab_build:
                 key=f"build_memo_{i}",
             )
             if memo_val:
+                secret_err = detect_secret_or_mnemonic(memo_val)
+                if secret_err:
+                    st.error(secret_err)
+                    memo_val = ""
                 enc_preview = encode_zip321_memo(memo_val)
                 if enc_preview.is_valid:
                     st.caption(
@@ -467,6 +484,10 @@ with tab_tools:
             value="tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte",
         )
         if test_addr:
+            secret_err = detect_secret_or_mnemonic(test_addr)
+            if secret_err:
+                st.error(secret_err)
+                st.stop()
             ares = validate_zcash_address(test_addr)
             if ares.is_valid:
                 st.success(ares.summary)
@@ -488,7 +509,7 @@ with tab_tools:
                     {
                         "typecode": r.typecode,
                         "kind_name": r.kind_name,
-                        "byte_length": len(r.raw_bytes),
+                        "byte_length": len(r.payload),
                         "is_shielded": r.is_shielded,
                         "is_transparent": r.is_transparent,
                     }
@@ -511,6 +532,10 @@ with tab_tools:
                 value="Сәлем, Zcash! 🛡️ Private payment memo.",
                 height=100,
             )
+            secret_err = detect_secret_or_mnemonic(raw_text)
+            if secret_err:
+                st.error(secret_err)
+                st.stop()
             enc_res = encode_zip321_memo(raw_text)
             st.progress(min(1.0, max(0.0, enc_res.byte_length / MAX_MEMO_BYTES)))
             st.write(
@@ -529,6 +554,10 @@ with tab_tools:
                 "Unpadded Base64URL Memo String",
                 value="VGhpcyBpcyBhIHNpbXBsZSBtZW1vLg",
             )
+            secret_err = detect_secret_or_mnemonic(b64_text)
+            if secret_err:
+                st.error(secret_err)
+                st.stop()
             dec_res = decode_zip321_memo(b64_text)
             if dec_res.is_valid:
                 st.success(f"Valid ZIP 321 Memo ({dec_res.byte_length} / {MAX_MEMO_BYTES} bytes)")

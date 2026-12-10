@@ -1,4 +1,4 @@
-﻿"""Zcash Privacy Posture & Pool-Transition Risk Analyzer.
+"""Zcash Privacy Posture & Pool-Transition Risk Analyzer.
 
 Evaluates metadata exposure and linkability risks while strictly distinguishing:
 1. Observed payment-request URI surface exposure (links, QR codes, logs) vs. hypothetical on-chain visibility.
@@ -144,6 +144,13 @@ def analyze_zip321_privacy(parsed: Zip321ParseResult) -> PrivacyAuditReport:
     tex_recipients = [
         r for r in parsed.recipients if r.address_validation.kind == AddressKind.TEX
     ]
+    mixed_ua_recipients = [
+        r
+        for r in parsed.recipients
+        if r.address_validation.kind == AddressKind.UNIFIED_REV0
+        and r.address_validation.has_transparent_receiver is True
+        and r.address_validation.is_shielded_capable
+    ]
     undecoded_ua_recipients = [
         r
         for r in parsed.recipients
@@ -154,12 +161,14 @@ def analyze_zip321_privacy(parsed: Zip321ParseResult) -> PrivacyAuditReport:
         r
         for r in parsed.recipients
         if r not in transparent_recipients
+        and r not in mixed_ua_recipients
         and r not in undecoded_ua_recipients
         and r.address_validation.is_shielded_capable
     ]
 
     classified_count = (
         len(transparent_recipients)
+        + len(mixed_ua_recipients)
         + len(undecoded_ua_recipients)
         + len(confirmed_shielded_recipients)
     )
@@ -215,6 +224,43 @@ def analyze_zip321_privacy(parsed: Zip321ParseResult) -> PrivacyAuditReport:
             "Unsupported Classification -- One or more recipient address types cannot be classified.",
             uri_exposed=uri_exposed,
             visible=visible,
+            findings=findings,
+        )
+
+    if mixed_ua_recipients:
+        visible = [
+            "The embedded transparent receiver and exact ZEC amount may become public if the wallet selects it",
+            "Shielded receiver details remain hidden if the wallet selects Orchard or Sapling",
+        ]
+        hidden = [
+            f"Encrypted memo payloads ({_MEMO_LIMIT}; supported only if a shielded receiver is selected)",
+        ]
+        ua_details = "; ".join(_ua_receiver_summary(r) for r in mixed_ua_recipients)
+        findings.append(
+            PrivacyFinding(
+                severity=FindingSeverity.WARNING,
+                title="Unified Address Contains a Transparent Receiver",
+                detail=(
+                    f"{len(mixed_ua_recipients)} decoded Unified Address recipient(s) include both "
+                    "shielded and transparent receivers; wallet selection determines the actual on-chain flow."
+                ),
+                basis="protocol",
+            )
+        )
+        findings.append(
+            PrivacyFinding(
+                severity=FindingSeverity.INFO,
+                title="Unified Address Receiver Selection",
+                detail=f"Decoded receiver structure: {ua_details}.",
+                basis="protocol",
+            )
+        )
+        return _report(
+            PrivacyRating.BOUNDARY_CROSSING_FLOW,
+            "Boundary-Crossing Request -- A decoded Unified Address contains an embedded transparent receiver.",
+            uri_exposed=uri_exposed,
+            visible=visible,
+            hidden=hidden,
             findings=findings,
         )
 

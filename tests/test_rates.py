@@ -1,4 +1,4 @@
-﻿"""Unit tests for zlens.rates (offline-first USD & KZT estimates)."""
+"""Unit tests for zlens.rates (offline-first USD & KZT estimates)."""
 
 from decimal import Decimal
 import pytest
@@ -36,3 +36,19 @@ def test_convert_rejects_overflow_underscores_and_non_ascii_digits():
     for bad in ("1E999999999", "1_000", "١٢٣", "-5", "abc"):
         res = convert_fiat_or_zec_to_zec(bad, "USD")
         assert res.is_valid is False
+
+
+def test_zec_amount_rejects_zero_and_more_than_eight_decimals():
+    from zlens.rates import convert_fiat_or_zec_to_zec
+
+    zero = convert_fiat_or_zec_to_zec("0", "ZEC")
+    assert zero.is_valid is False
+    assert "greater than zero" in (zero.error or "")
+
+    excess = convert_fiat_or_zec_to_zec("0.123456789", "ZEC")
+    assert excess.is_valid is False
+    assert "8 decimal" in (excess.error or "")
+
+    valid = convert_fiat_or_zec_to_zec("0.12345678", "ZEC")
+    assert valid.is_valid is True
+    assert valid.zatoshis == 12_345_678

@@ -1,4 +1,4 @@
-﻿"""Heuristic wallet-compatibility notes for ZIP 321 payment requests."""
+"""Heuristic wallet-compatibility notes for ZIP 321 payment requests."""
 
 from __future__ import annotations
 

@@ -148,6 +148,8 @@ def parse_zip321_amount(
 
     if amount > MAX_ZEC_SUPPLY:
         return None, None, "Amount exceeds the maximum 21,000,000 ZEC supply."
+    if amount <= 0:
+        return None, None, "ZEC amount must be greater than zero."
 
     zatoshis = int(amount * ZATOSHIS_PER_ZEC)
     return amount, zatoshis, None

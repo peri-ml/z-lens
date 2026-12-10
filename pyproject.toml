@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -17,6 +17,7 @@ dependencies = [
     "streamlit>=1.38.0",
     "qrcode[pil]>=7.4.2",
     "base58>=2.1.1",
+    "mnemonic>=0.21",
 ]
 
 [project.optional-dependencies]

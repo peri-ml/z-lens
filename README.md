@@ -14,7 +14,7 @@ Offline-first Zcash payment URI (**ZIP 321**), address (**ZIP 316 / ZIP 320 / Sa
 ## Setup & Tests
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install --no-deps -e .
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 

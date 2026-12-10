@@ -1,4 +1,4 @@
-﻿"""Unit tests for Z-Lens CLI subcommands (`python -m zlens ...`)."""
+"""Unit tests for Z-Lens CLI subcommands (`python -m zlens ...`)."""
 
 import json
 

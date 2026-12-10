@@ -1,4 +1,4 @@
-﻿"""Offline-first fiat conversion helpers (USD & KZT) for Zcash amounts."""
+"""Offline-first fiat conversion helpers (USD & KZT) for Zcash amounts."""
 
 from __future__ import annotations
 
@@ -10,8 +10,10 @@ from typing import Literal, Optional
 _STRICT_DEC_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
 _MAX_DEC_LEN = 64
 
-DEFAULT_ZEC_USD_RATE = Decimal("40.00")
+DEFAULT_ZEC_USD_RATE = Decimal("876.40")
 DEFAULT_USD_KZT_RATE = Decimal("500.00")
+DEFAULT_RATE_QUOTE_DATE = "2026-12-10"
+DEFAULT_RATE_SOURCE_NOTE = "Offline reference quote; update before using for a payment."
 ZATOSHIS_PER_ZEC = Decimal("100_000_000")
 MAX_ZEC_SUPPLY = Decimal("21000000")
 
@@ -154,6 +156,29 @@ def convert_fiat_or_zec_to_zec(
         )
 
     if currency == "ZEC":
+        if val <= 0:
+            return ZecConversionResult(
+                is_valid=False,
+                source_currency=currency,
+                zec_amount=None,
+                zec_param_str=None,
+                zatoshis=None,
+                usd_amount=None,
+                kzt_amount=None,
+                error="ZEC amount must be greater than zero.",
+            )
+        whole, dot, fraction = cleaned.partition(".")
+        if dot and len(fraction) > 8:
+            return ZecConversionResult(
+                is_valid=False,
+                source_currency=currency,
+                zec_amount=None,
+                zec_param_str=None,
+                zatoshis=None,
+                usd_amount=None,
+                kzt_amount=None,
+                error="ZEC amounts support at most 8 decimal places (1 zatoshi).",
+            )
         exact_zec = val
     elif currency == "USD":
         exact_zec = val / zec_usd_rate

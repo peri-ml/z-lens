@@ -61,3 +61,34 @@ def test_cli_refuses_mnemonic_and_secret_key(capsys):
     out2 = json.loads(capsys.readouterr().out)
     assert out2["is_valid"] is False
     assert "secret-extended-key-test1fakekey" not in json.dumps(out2)
+
+
+def test_cli_build_refuses_secret_and_zero_zec(capsys):
+    rc = main(["build", "secret-spending-key-test", "--amount", "0.1"])
+    assert rc == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["is_valid"] is False
+    assert "secret" in " ".join(out["errors"]).lower()
+
+    rc = main(["build", SAPLING_TEST, "--amount", "0"])
+    assert rc == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["is_valid"] is False
+    assert "greater than zero" in " ".join(out["errors"]).lower()
+
+
+def test_secret_guard_rejects_specific_key_shapes_but_not_invoice_sentence():
+    from zlens.addresses import detect_secret_or_mnemonic
+
+    assert detect_secret_or_mnemonic("zxviewtestsapling1fake") is not None
+    assert detect_secret_or_mnemonic("uivk1fake") is not None
+    assert detect_secret_or_mnemonic("5"*51) is not None
+    assert detect_secret_or_mnemonic("a"*64) is not None
+    assert detect_secret_or_mnemonic("Please pay this invoice before Friday") is None
+
+
+def test_zip321_parser_rejects_zero_amount():
+    uri = f"zcash:{SAPLING_TEST}?amount=0"
+    result = parse_zip321_uri(uri)
+    assert result.is_valid is False
+    assert any("greater than zero" in error.lower() for error in result.errors)

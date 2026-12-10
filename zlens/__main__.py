@@ -1,4 +1,4 @@
-﻿"""CLI entrypoint for Z-Lens (`python -m zlens ...`)."""
+"""CLI entrypoint for Z-Lens (`python -m zlens ...`)."""
 
 from __future__ import annotations
 
@@ -131,6 +131,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "headline": audit.headline,
                 "on_chain_analysis_is_hypothetical": audit.on_chain_analysis_is_hypothetical,
                 "uri_surface_exposed": audit.uri_surface_exposed,
+                "findings": [
+                    {
+                        "severity": finding.severity.value,
+                        "title": finding.title,
+                        "detail": finding.detail,
+                        "basis": finding.basis,
+                    }
+                    for finding in audit.findings
+                ],
             },
         }
         print(json.dumps(output, indent=2))
@@ -182,6 +191,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if memo_val is None:
             print('Usage: python -m zlens memo <encode|decode> <value> (or --stdin)', file=sys.stderr)
             return 2
+        secret_err = detect_secret_or_mnemonic(memo_val)
+        if secret_err:
+            print(json.dumps({"is_valid": False, "errors": [secret_err]}, indent=2))
+            return 1
         if args.mode == "encode":
             enc = encode_zip321_memo(memo_val)
             print(
@@ -221,6 +234,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not build_addr:
             print('Usage: python -m zlens build <address> [options] (or --stdin)', file=sys.stderr)
             return 2
+        secret_err = detect_secret_or_mnemonic(build_addr)
+        if secret_err:
+            print(json.dumps({"is_valid": False, "errors": [secret_err]}, indent=2))
+            return 1
+        if args.memo:
+            secret_err = detect_secret_or_mnemonic(args.memo)
+            if secret_err:
+                print(json.dumps({"is_valid": False, "errors": [secret_err]}, indent=2))
+                return 1
         try:
             zec_usd = _parse_decimal_rate(args.zec_usd, "ZEC/USD")
             usd_kzt = _parse_decimal_rate(args.usd_kzt, "USD/KZT")

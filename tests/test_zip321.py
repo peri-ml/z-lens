@@ -110,8 +110,9 @@ def test_qchar_raw_restrictions_and_percent_escapes():
 
 
 def test_amount_grammar_and_leading_zero_robustness():
-    assert parse_zip321_amount("0") == (Decimal("0"), 0, None)
-    assert parse_zip321_amount("0.00") == (Decimal("0.00"), 0, None)
+    assert parse_zip321_amount("0")[0] is None
+    assert "greater than zero" in (parse_zip321_amount("0")[2] or "")
+    assert parse_zip321_amount("0.00")[0] is None
     assert parse_zip321_amount("001.25") == (Decimal("1.25"), 125_000_000, None)
     assert parse_zip321_amount(("0" * 500) + "1.5") == (Decimal("1.5"), 150_000_000, None)
     assert parse_zip321_amount("0.00000001")[1] == 1
