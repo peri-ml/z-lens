@@ -1,4 +1,4 @@
-"""Unit tests for ZIP 316 F4Jumble inverse and TLV receiver parsing."""
+"""Synthetic ZIP 316 F4Jumble/TLV tests; independent vectors live in test_official_vectors.py."""
 
 import hashlib
 

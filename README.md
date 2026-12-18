@@ -1,36 +1,123 @@
 # Z-Lens
 
-Offline-first Zcash payment URI (**ZIP 321**), address (**ZIP 316 / ZIP 320 / Sapling / Base58Check**), memo, and privacy inspection workbench with both a CLI (`python -m zlens`) and a Streamlit UI (`app.py`).
+## Project and team
 
-## Features & Protocol Scope
+- **Project:** Z-Lens
+- **Primary challenge:** Category VI — Developer Tools & Infrastructure
+- **Team:** peri-ml — solo developer
+- **Project license:** MIT; see [LICENSE](./LICENSE).
 
-- **ZIP 321 Payment URIs**: Parses, validates, and builds single- and multi-recipient `zcash:` URIs (`amount`, `memo`, `label`, `message`), rejecting fragments (`#`), hierarchical `zcash://` URIs, and unsupported `req-*` parameters.
-- **Address & Receiver Inspection**: Validates Sapling Bech32 (`z...` / `ztestsapling...`), TEX Bech32m (`tex1...` / `textest1...` per ZIP 320), transparent Base58Check (`t1...` / `t2...` / `tm...` / `t3...`), and Unified Addresses (`u1...` / `utest1...` per ZIP 316) with F4Jumble and TLV receiver decoding (`has_transparent_receiver` vs. `is_transparent_only`).
-- **Memo Encoding & Decoding**: Handles unpadded Base64URL encoding/decoding and UTF-8 / 512-byte ZIP 321 memo constraints.
-- **Privacy & Pool Analysis**: Classifies transparent exposure, ZIP 320 two-transaction deshielding considerations, and wallet-dependent Unified Address receiver selection, tagging findings by `basis` (`protocol`, `spec`, or `app-heuristic`).
-- **Secret & Mnemonic Guard**: Refuses inputs resembling recovery seed phrases or secret/viewing keys without echoing sensitive values.
-- **Offline Rate & Fiat Estimates**: Converts between ZEC, zatoshis, USD, and KZT using explicit or default offline-configured rates (`is_offline_estimate=True`) with strict ASCII decimal validation to prevent `decimal.Overflow` or underscore/non-ASCII surprises.
+## Problem and solution
 
-## Setup & Tests
+Z-Lens is for Zcash developers, wallet integrators, merchants, and users who need to inspect or prepare payment links without manually decoding URI parameters or address encodings. It provides a Python CLI and a local Streamlit workbench for validating ZIP 321 payment URIs, inspecting Zcash addresses and Unified Address receivers, reviewing privacy implications, and encoding or decoding memos.
+
+The current workbench includes:
+
+- CLI URI inspection, address validation, memo tools, and ZIP 321 URI generation.
+- Streamlit inspection and generation workbench, including multi-recipient payments.
+- Offline ZEC/USD/KZT amount conversion using an explicitly dated reference quote.
+- QR-code generation for payment URIs.
+- Privacy and heuristic wallet-compatibility notes.
+
+For the main workflow, inspect a URI or enter recipient addresses and amounts in the builder, optionally add a shielded memo, validate the resulting ZIP 321 URI, and display its QR code. The tool does not construct or broadcast a transaction.
+
+## Zcash integration or contribution
+
+Z-Lens helps developers and merchants handle the payment formats used by the Zcash ecosystem. It implements parsing or structural checks for ZIP 321 payment URIs and memos, ZIP 316 Revision 0 Unified Addresses and F4Jumble, ZIP 320 TEX addresses, Base58Check transparent addresses, and Bech32/Bech32m Sapling, Unified, and TEX encodings.
+
+The address and URI tools recognize mainnet and testnet formats. They do not connect to either network, query chain state, construct transactions, or broadcast payments.
+
+Protocol-defined encoding, checksum, URI grammar, and receiver-format rules are distinguished from Z-Lens application behavior and heuristics. A successful result means the input passed the checks Z-Lens implements; it is not a guarantee of wallet behavior, receiver selection, curve-point validity, spendability, or transaction acceptance.
+
+Z-Lens makes no external address, chain, or fiat-rate lookups, and does not send address or URI inputs to an external service. In a locally run app, Streamlit holds session inputs in the local process's memory. Anyone with access to that process or screen can see them; a remotely hosted instance is visible to its operator. A generated QR code contains the payment URI and exposes its contents to anyone who scans or photographs it.
+
+## Installation and running
+
+**Prerequisites:** Python 3.11 or newer (from `pyproject.toml`) on Windows, macOS, or Linux. The project requires no secrets, API keys, or network-service configuration.
+
+Runtime dependencies declared by the project are Streamlit, `qrcode[pil]`, `base58`, and `mnemonic`. Pytest is the development/test dependency.
+
+Create and install a virtual environment:
+
+```powershell
+# Windows PowerShell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -e .
+```
+
+For testing, install the development extra instead of the runtime-only install above:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv\Scripts\python.exe -m pytest -v
 ```
 
-## CLI Usage
+On macOS or Linux, use the equivalent commands:
 
-```powershell
-.\.venv\Scripts\python.exe -m zlens inspect "zcash:ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez?amount=0.5"
-.\.venv\Scripts\python.exe -m zlens inspect --stdin
-.\.venv\Scripts\python.exe -m zlens addr --stdin
-.\.venv\Scripts\python.exe -m zlens memo encode "Invoice #42"
-.\.venv\Scripts\python.exe -m zlens memo decode --stdin
-.\.venv\Scripts\python.exe -m zlens build --stdin --amount 0.25
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -e .
+# For tests, use this development install instead of the runtime-only install:
+.venv/bin/python -m pip install -e ".[dev]"
 ```
 
-## Streamlit Workbench
+Run the CLI and Streamlit workbench from the repository root:
 
 ```powershell
+.\.venv\Scripts\python.exe -m zlens --help
 .\.venv\Scripts\streamlit.exe run app.py
 ```
+
+On macOS or Linux, use `.venv/bin/python -m zlens --help` and `.venv/bin/streamlit run app.py`.
+
+## Testing
+
+Run the complete test suite on Windows:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+On macOS or Linux, run `.venv/bin/python -m pytest -q`. The submission suite currently reports **94 passed**, including published ZIP 321 examples, ZIP 316 Unified Address and F4Jumble vectors, and published valid ZIP 320 TEX vectors. The ZIP 320 specification links to an invalid-vector JSON file that is absent from the cited upstream repository; ZIP 320 negative cases in this suite are explicitly spec-derived mutations of published valid vectors.
+
+Reproduce the core CLI demonstration in PowerShell:
+
+1. Inspect the published ZIP 321 single-recipient example:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m zlens inspect "zcash:ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez?amount=1&memo=VGhpcyBpcyBhIHNpbXBsZSBtZW1vLg&message=Thank%20you%20for%20your%20purchase"
+   ```
+
+2. Build and validate a testnet Sapling payment URI with a memo:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m zlens build --amount 0.25 --currency ZEC --memo "Demo payment" ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez
+   ```
+
+3. Run `.\.venv\Scripts\streamlit.exe run app.py` to use the browser workbench and generate a QR code for a validated URI. On macOS or Linux, replace the Windows executable path with `.venv/bin/streamlit`.
+
+## Limitations
+
+- No live wallet integration, chain lookups, transaction construction, or broadcasting. ZIP 321 custom-asset `req-asset` payments are not implemented.
+- Unified Address checking is structural: Z-Lens checks the envelope, F4Jumble, and receiver TLV layout, but cannot verify curve points or predict which receiver a wallet will select.
+- Wallet-compatibility notes are advisory heuristics, not guarantees of behavior in Zashi, YWallet, Nighthawk, Edge, or other wallets.
+- Secret and mnemonic detection is a best-effort heuristic; it cannot identify every sensitive value. Do not treat it as a substitute for avoiding sensitive input.
+- Fiat conversion uses a fixed offline reference quote dated **December 10, 2026**; it is not live market data and should not be used as a current exchange rate.
+- Z-Lens intentionally rejects `amount=0` as an application policy. This is **not** a ZIP 321 restriction; ZIP 321's amount grammar does not itself prohibit zero.
+- QR codes encode the full payment URI. Share them only with intended recipients.
+
+## Existing work and AI assistance
+
+The initial prototype was built before Build Weekend. Final bug fixes, independent protocol-vector tests, and this documentation were completed during Build Day. The project was developed by peri-ml as a solo contribution.
+
+The declared reused libraries are Streamlit, `qrcode[pil]`, `base58`, and `mnemonic`; pytest is listed as a development dependency. The project license is MIT. `pyproject.toml` and `requirements.txt` list dependency names and versions, but do not specify their individual licenses; each dependency's upstream license and notices continue to apply.
+
+AI coding assistance (GitHub Copilot) was used during development and documentation; all code, tests, and final outputs were reviewed and verified locally.
+
+## Submitted version and demo
+
+- **Repository:** https://github.com/peri-ml/z-lens
+- **Submitted version:** v1.0 — Zcash Build Day submission; exact commit hash provided in the submission form.
+- **Demo video:** To be added before submission.
+- **Application URL:** Not applicable — runs locally/offline via CLI and Streamlit.
