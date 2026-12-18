@@ -74,7 +74,9 @@ def test_cli_build_refuses_secret_and_zero_zec(capsys):
     assert rc == 1
     out = json.loads(capsys.readouterr().out)
     assert out["is_valid"] is False
-    assert "greater than zero" in " ".join(out["errors"]).lower()
+    errors = " ".join(out["errors"]).lower()
+    assert "application policy" in errors
+    assert "zip 321" in errors
 
 
 def test_secret_guard_rejects_specific_key_shapes_but_not_invoice_sentence():
@@ -91,4 +93,6 @@ def test_zip321_parser_rejects_zero_amount():
     uri = f"zcash:{SAPLING_TEST}?amount=0"
     result = parse_zip321_uri(uri)
     assert result.is_valid is False
-    assert any("greater than zero" in error.lower() for error in result.errors)
+    errors = " ".join(result.errors).lower()
+    assert "application policy" in errors
+    assert "zip 321" in errors

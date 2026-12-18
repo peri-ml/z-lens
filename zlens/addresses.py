@@ -97,6 +97,9 @@ _BECH32_GEN = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
 # --- ZIP 316 F4Jumble Constants ---
 _F4_MIN_LEN = 48
 _F4_MAX_LEN = 4_194_368
+_MAX_BECH32_ADDRESS_CHARS = (
+    len("ztestsapling") + 1 + (_F4_MAX_LEN * 8 + 4) // 5 + 6
+)
 _F4_MAX_LEFT_LEN = 64
 _F4_PADDING_LEN = 16
 _MAX_UA_FIELD_VALUE = 0x2000000
@@ -208,6 +211,14 @@ def _decode_bech32_envelope(
     addr: str,
 ) -> Tuple[Optional[str], Optional[bytes], Optional[str], Optional[str]]:
     """Decode a Bech32 or Bech32m string without an arbitrary 90-char limit."""
+    if len(addr) > _MAX_BECH32_ADDRESS_CHARS:
+        return (
+            None,
+            None,
+            None,
+            f"Address exceeds Z-Lens maximum Bech32 input length "
+            f"({_MAX_BECH32_ADDRESS_CHARS} characters).",
+        )
     if any(ord(x) < 33 or ord(x) > 126 for x in addr):
         return None, None, None, "Address contains invalid non-printable or whitespace ASCII characters."
 
@@ -241,7 +252,7 @@ def _decode_bech32_envelope(
     bits = 0
     out = bytearray()
     for value in values:
-        acc = (acc << 5) | value
+        acc = ((acc << 5) | value) & 0xFFFFFFFF
         bits += 5
         while bits >= 8:
             bits -= 8
@@ -407,6 +418,24 @@ def validate_zcash_address(address: str) -> AddressValidationResult:
             is_shielded_capable=False,
             summary="Empty or non-string address.",
             errors=["Address must be a non-empty string."],
+        )
+
+    if len(address) > _MAX_BECH32_ADDRESS_CHARS:
+        return AddressValidationResult(
+            address=address,
+            is_valid=False,
+            kind=AddressKind.UNKNOWN,
+            network=Network.UNKNOWN,
+            checksum_scheme=None,
+            checksum_verified=False,
+            validation_depth=ValidationDepth.FAILED,
+            is_transparent=False,
+            is_shielded_capable=False,
+            summary="Address exceeds Z-Lens maximum input length.",
+            errors=[
+                f"Address exceeds Z-Lens maximum Bech32 input length "
+                f"({_MAX_BECH32_ADDRESS_CHARS} characters)."
+            ],
         )
 
     if any(ch.isspace() for ch in address):

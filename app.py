@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import List
 
 import qrcode
@@ -27,6 +27,7 @@ from zlens.rates import (
     DEFAULT_ZEC_USD_RATE,
     convert_fiat_or_zec_to_zec,
     estimate_fiat_from_zatoshis,
+    parse_positive_rate,
 )
 from zlens.zip321 import (
     RecipientBuildSpec,
@@ -176,32 +177,28 @@ def _render_privacy_report(
             st.caption("None")
 
 
-def _generate_qr_png(data: str) -> bytes | None:
-    try:
-        qr = qrcode.QRCode(
-            version=None,
-            error_correction=qrcode.constants.ERROR_CORRECT_M,
-            box_size=8,
-            border=3,
-        )
-        qr.add_data(data)
-        qr.make(fit=True)
-        img = qr.make_image(fill_color="black", back_color="white")
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        return buf.getvalue()
-    except Exception:
-        return None
+def _generate_qr_png(data: str) -> bytes:
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=8,
+        border=3,
+    )
+    qr.add_data(data)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="black", back_color="white")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
 
 
-def _parse_positive_decimal_with_status(raw_val: str, fallback: Decimal) -> tuple[Decimal, bool]:
+def _parse_positive_decimal_with_status(
+    raw_val: str, fallback: Decimal, rate_name: str
+) -> tuple[Decimal, str | None]:
     try:
-        parsed = Decimal(raw_val.strip())
-        if parsed.is_finite() and parsed > 0:
-            return parsed, True
-        return fallback, False
-    except (InvalidOperation, AttributeError):
-        return fallback, False
+        return parse_positive_rate(raw_val, rate_name), None
+    except ValueError as exc:
+        return fallback, str(exc)
 
 
 # --- Header ---
@@ -217,13 +214,16 @@ with st.expander("Offline Reference Fiat Rates (USD & KZT)", expanded=False):
         zec_usd_input = st.text_input("ZEC -> USD Reference Rate", value=str(DEFAULT_ZEC_USD_RATE))
     with rc2:
         usd_kzt_input = st.text_input("USD -> KZT Reference Rate", value=str(DEFAULT_USD_KZT_RATE))
-    active_zec_usd, zec_usd_ok = _parse_positive_decimal_with_status(zec_usd_input, DEFAULT_ZEC_USD_RATE)
-    active_usd_kzt, usd_kzt_ok = _parse_positive_decimal_with_status(usd_kzt_input, DEFAULT_USD_KZT_RATE)
-    if not zec_usd_ok or not usd_kzt_ok:
-        st.warning(
-            f"Invalid or non-positive rate entered; using fallback rates: "
-            f"1 ZEC = ${active_zec_usd} USD | 1 USD = {active_usd_kzt} KZT."
-        )
+    active_zec_usd, zec_usd_error = _parse_positive_decimal_with_status(
+        zec_usd_input, DEFAULT_ZEC_USD_RATE, "ZEC/USD"
+    )
+    active_usd_kzt, usd_kzt_error = _parse_positive_decimal_with_status(
+        usd_kzt_input, DEFAULT_USD_KZT_RATE, "USD/KZT"
+    )
+    if zec_usd_error:
+        st.error(f"{zec_usd_error} Using the offline default for ZEC/USD.")
+    if usd_kzt_error:
+        st.error(f"{usd_kzt_error} Using the offline default for USD/KZT.")
     st.caption(
         f"Offline estimate rates active: 1 ZEC = ${active_zec_usd} USD | 1 USD = {active_usd_kzt} KZT. "
         f"Reference date: {DEFAULT_RATE_QUOTE_DATE}. {DEFAULT_RATE_SOURCE_NOTE}"
@@ -353,6 +353,10 @@ with tab_inspect:
 # ==============================================================================
 with tab_build:
     st.subheader("Build Canonical ZIP 321 Payment Request URI & QR Code")
+    st.caption(
+        "Application policy: Z-Lens rejects amount=0; ZIP 321's amount grammar "
+        "does not prohibit zero."
+    )
     num_recipients = st.number_input("Number of Recipients", min_value=1, max_value=5, value=1, step=1)
 
     specs: List[RecipientBuildSpec] = []
@@ -402,8 +406,6 @@ with tab_build:
                             f"Converted {amt_raw.strip()} {curr_val} -> {conv.zec_param_str} ZEC "
                             f"({conv.zatoshis:,} zats; ~${conv.usd_amount} USD / ~{conv.kzt_amount} KZT, offline estimate)"
                         )
-                        if conv.zatoshis == 0:
-                            st.warning("Fiat amount floors to 0 zatoshis at the current offline rate.")
                 else:
                     msg = f"Recipient #{i + 1} amount error: {conv.error or 'Invalid amount.'}"
                     amount_input_errors.append(msg)
@@ -458,13 +460,14 @@ with tab_build:
                 st.success("Valid Canonical ZIP 321 URI Generated!")
                 st.code(built_uri, language="text")
 
-                qr_bytes = _generate_qr_png(built_uri)
                 qr_col, audit_col = st.columns([1, 2])
                 with qr_col:
-                    if qr_bytes is not None:
-                        st.image(qr_bytes, caption="Scan with ZIP 321-compatible Zcash wallet")
+                    try:
+                        qr_bytes = _generate_qr_png(built_uri)
+                    except (qrcode.exceptions.DataOverflowError, ValueError) as exc:
+                        st.warning(f"QR generation failed ({type(exc).__name__}): {exc}")
                     else:
-                        st.warning("URI is too long for a standard QR code; copy the URI string above.")
+                        st.image(qr_bytes, caption="Scan with ZIP 321-compatible Zcash wallet")
                 with audit_col:
                     _render_privacy_report(
                         analyze_zip321_privacy(built_val),

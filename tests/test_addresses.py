@@ -94,3 +94,12 @@ def test_zip316_rev2_draft_prefix_detection():
 def test_empty_and_whitespace_addresses():
     assert validate_zcash_address("").is_valid is False
     assert validate_zcash_address(" tmEZhbWHTpdKMw5it8YDspUXSMGQyFwovpU").is_valid is False
+
+
+def test_bech32_input_limit_rejects_before_decode(monkeypatch):
+    import zlens.addresses as addresses
+
+    monkeypatch.setattr(addresses, "_MAX_BECH32_ADDRESS_CHARS", 8)
+    too_long = validate_zcash_address("u1" + ("q" * 7))
+    assert too_long.is_valid is False
+    assert "maximum bech32 input length" in too_long.errors[0].lower()

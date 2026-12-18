@@ -9,6 +9,8 @@ from typing import Literal, Optional
 
 _STRICT_DEC_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
 _MAX_DEC_LEN = 64
+_MIN_RATE = Decimal("1e-12")
+_MAX_RATE = Decimal("1e12")
 
 DEFAULT_ZEC_USD_RATE = Decimal("876.40")
 DEFAULT_USD_KZT_RATE = Decimal("500.00")
@@ -41,9 +43,40 @@ class ZecConversionResult:
     error: Optional[str] = None
 
 
+def _validate_rate_value(rate: Decimal, name: str) -> None:
+    if not isinstance(rate, Decimal) or not rate.is_finite():
+        raise ValueError(f"{name} rate must be a finite decimal.")
+    if not _MIN_RATE <= rate <= _MAX_RATE:
+        raise ValueError(
+            f"{name} rate must be between {_MIN_RATE} and {_MAX_RATE}."
+        )
+
+
+def parse_positive_rate(raw_rate: str, name: str) -> Decimal:
+    """Parse a bounded plain-decimal exchange rate shared by the CLI and UI."""
+    if not isinstance(raw_rate, str):
+        raise ValueError(f"Invalid {name} rate: expected a plain decimal.")
+    cleaned = raw_rate.strip()
+    if (
+        not cleaned
+        or len(cleaned) > _MAX_DEC_LEN
+        or not _STRICT_DEC_RE.fullmatch(cleaned)
+    ):
+        raise ValueError(
+            f"Invalid {name} rate: enter a plain decimal with at most "
+            f"{_MAX_DEC_LEN} characters (exponent notation is not accepted)."
+        )
+    try:
+        rate = Decimal(cleaned)
+    except InvalidOperation as exc:
+        raise ValueError(f"Invalid {name} rate.") from exc
+    _validate_rate_value(rate, name)
+    return rate
+
+
 def _validate_rates(zec_usd_rate: Decimal, usd_kzt_rate: Decimal) -> None:
-    if zec_usd_rate <= 0 or usd_kzt_rate <= 0:
-        raise ValueError("Exchange rates must be positive.")
+    _validate_rate_value(zec_usd_rate, "ZEC/USD")
+    _validate_rate_value(usd_kzt_rate, "USD/KZT")
 
 
 def estimate_fiat_from_zatoshis(
@@ -165,7 +198,10 @@ def convert_fiat_or_zec_to_zec(
                 zatoshis=None,
                 usd_amount=None,
                 kzt_amount=None,
-                error="ZEC amount must be greater than zero.",
+                error=(
+                    "Z-Lens application policy rejects amount=0; ZIP 321's "
+                    "amount grammar does not prohibit zero."
+                ),
             )
         whole, dot, fraction = cleaned.partition(".")
         if dot and len(fraction) > 8:
@@ -198,6 +234,21 @@ def convert_fiat_or_zec_to_zec(
 
     # Floor to whole zatoshis so fiat conversions never over-request ZEC above exact value
     zatoshis = int((exact_zec * ZATOSHIS_PER_ZEC).to_integral_value(rounding=ROUND_DOWN))
+    if zatoshis == 0:
+        return ZecConversionResult(
+            is_valid=False,
+            source_currency=currency,
+            zec_amount=None,
+            zec_param_str=None,
+            zatoshis=None,
+            usd_amount=None,
+            kzt_amount=None,
+            error=(
+                "The converted amount is zero zatoshis. Z-Lens application "
+                "policy rejects amount=0; ZIP 321's amount grammar does not "
+                "prohibit zero."
+            ),
+        )
     zec_quantized = (Decimal(zatoshis) / ZATOSHIS_PER_ZEC).quantize(
         Decimal("0.00000001"), rounding=ROUND_DOWN
     )

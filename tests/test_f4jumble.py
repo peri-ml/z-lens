@@ -152,6 +152,7 @@ def test_synthetic_orchard_and_multi_receiver_ua():
     hrp = "u"
     pad_u = hrp.encode("ascii").ljust(16, b"\x00")
     ua = _encode_bech32m_test(hrp, _f4jumble_fwd_test(tlv + pad_u))
+    assert len(ua) > 90
     res = validate_zcash_address(ua)
     assert res.is_valid is True
     assert res.kind == AddressKind.UNIFIED_REV0

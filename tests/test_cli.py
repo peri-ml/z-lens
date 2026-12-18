@@ -70,3 +70,20 @@ def test_cli_addr_memo_and_build_stdin(monkeypatch, capsys):
     build_payload = json.loads(capsys.readouterr().out)
     assert build_payload["is_valid"] is True
     assert "amount=0.25" in build_payload["uri"]
+
+
+def test_cli_rejects_unbounded_rate_with_clean_error(capsys):
+    rc = main(
+        [
+            "build",
+            SAPLING_TEST,
+            "--amount",
+            "1",
+            "--zec-usd",
+            "1e999999999",
+        ]
+    )
+    assert rc == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["is_valid"] is False
+    assert "exponent notation is not accepted" in payload["errors"][0]

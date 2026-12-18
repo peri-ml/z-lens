@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Literal, Sequence
 
 from zlens.addresses import detect_secret_or_mnemonic, validate_zcash_address
@@ -18,23 +17,13 @@ from zlens.rates import (
     DEFAULT_ZEC_USD_RATE,
     convert_fiat_or_zec_to_zec,
     estimate_fiat_from_zatoshis,
+    parse_positive_rate,
 )
 from zlens.zip321 import RecipientBuildSpec, build_zip321_uri, parse_zip321_uri
 
 
 def _parse_decimal_rate(raw: str, name: str) -> Decimal:
-    if not isinstance(raw, str):
-        raise ValueError(f"Invalid {name} rate: {raw!r}")
-    cleaned = raw.strip()
-    if not cleaned or len(cleaned) > 64 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", cleaned):
-        raise ValueError(f"Invalid {name} rate: {raw!r}")
-    try:
-        val = Decimal(cleaned)
-    except InvalidOperation as exc:
-        raise ValueError(f"Invalid {name} rate: {raw!r}") from exc
-    if not val.is_finite() or val <= 0:
-        raise ValueError(f"{name} rate must be a positive finite number.")
-    return val
+    return parse_positive_rate(raw, name)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -60,7 +49,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_build = sub.add_parser("build", help="Build and validate a ZIP 321 payment URI")
     p_build.add_argument("address", nargs="?", help="Recipient Zcash address (or pass --stdin)")
     p_build.add_argument("--stdin", action="store_true", help="Read address from stdin instead of argv")
-    p_build.add_argument("--amount", help="Amount in ZEC, USD, or KZT")
+    p_build.add_argument(
+        "--amount",
+        help=(
+            "Amount in ZEC, USD, or KZT. Z-Lens rejects zero by application "
+            "policy; ZIP 321's amount grammar does not prohibit zero."
+        ),
+    )
     p_build.add_argument(
         "--currency",
         choices=["ZEC", "USD", "KZT"],

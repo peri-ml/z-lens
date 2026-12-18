@@ -127,7 +127,7 @@ def _result(
 def parse_zip321_amount(
     amount_str: str,
 ) -> Tuple[Optional[Decimal], Optional[int], Optional[str]]:
-    """Parse a ZIP 321 ZEC amount without using floating-point arithmetic."""
+    """Parse exactly; rejecting zero is Z-Lens policy, not a ZIP 321 requirement."""
     if not isinstance(amount_str, str) or not _AMOUNT_RE.fullmatch(amount_str):
         return None, None, (
             f"Invalid ZIP 321 amount {amount_str!r}. Expected "
@@ -149,7 +149,12 @@ def parse_zip321_amount(
     if amount > MAX_ZEC_SUPPLY:
         return None, None, "Amount exceeds the maximum 21,000,000 ZEC supply."
     if amount <= 0:
-        return None, None, "ZEC amount must be greater than zero."
+        return (
+            None,
+            None,
+            "Z-Lens application policy rejects amount=0; ZIP 321's amount "
+            "grammar does not prohibit zero.",
+        )
 
     zatoshis = int(amount * ZATOSHIS_PER_ZEC)
     return amount, zatoshis, None
