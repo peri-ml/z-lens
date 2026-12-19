@@ -15,7 +15,7 @@ The current workbench includes:
 
 - CLI URI inspection, address validation, memo tools, and ZIP 321 URI generation.
 - Streamlit inspection and generation workbench, including multi-recipient payments.
-- Offline ZEC/USD/KZT amount conversion using an explicitly dated reference quote.
+- Offline ZEC/USD/KZT amount conversion using explicitly labeled static demo snapshot defaults.
 - QR-code generation for payment URIs.
 - Privacy and heuristic wallet-compatibility notes.
 
@@ -26,6 +26,8 @@ For the main workflow, inspect a URI or enter recipient addresses and amounts in
 Z-Lens helps developers and merchants handle the payment formats used by the Zcash ecosystem. It implements parsing or structural checks for ZIP 321 payment URIs and memos, ZIP 316 Revision 0 Unified Addresses and F4Jumble, ZIP 320 TEX addresses, Base58Check transparent addresses, and Bech32/Bech32m Sapling, Unified, and TEX encodings.
 
 The address and URI tools recognize mainnet and testnet formats. They do not connect to either network, query chain state, construct transactions, or broadcast payments.
+
+Network used: none / offline (formats & heuristics only)
 
 Protocol-defined encoding, checksum, URI grammar, and receiver-format rules are distinguished from Z-Lens application behavior and heuristics. A successful result means the input passed the checks Z-Lens implements; it is not a guarantee of wallet behavior, receiver selection, curve-point validity, spendability, or transaction acceptance.
 
@@ -79,7 +81,7 @@ Run the complete test suite on Windows:
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-On macOS or Linux, run `.venv/bin/python -m pytest -q`. The submission suite currently reports **94 passed**, including published ZIP 321 examples, ZIP 316 Unified Address and F4Jumble vectors, and published valid ZIP 320 TEX vectors. The ZIP 320 specification links to an invalid-vector JSON file that is absent from the cited upstream repository; ZIP 320 negative cases in this suite are explicitly spec-derived mutations of published valid vectors.
+On macOS or Linux, run `.venv/bin/python -m pytest -q`. The submission suite currently reports **111 passed**, including published ZIP 321 examples, ZIP 316 Unified Address and F4Jumble vectors, and published valid ZIP 320 TEX vectors. The ZIP 320 specification links to an invalid-vector JSON file that is absent from the cited upstream repository; ZIP 320 negative cases in this suite are explicitly spec-derived mutations of published valid vectors.
 
 Reproduce the core CLI demonstration in PowerShell:
 
@@ -103,21 +105,18 @@ Reproduce the core CLI demonstration in PowerShell:
 - Unified Address checking is structural: Z-Lens checks the envelope, F4Jumble, and receiver TLV layout, but cannot verify curve points or predict which receiver a wallet will select.
 - Wallet-compatibility notes are advisory heuristics, not guarantees of behavior in Zashi, YWallet, Nighthawk, Edge, or other wallets.
 - Secret and mnemonic detection is a best-effort heuristic; it cannot identify every sensitive value. Do not treat it as a substitute for avoiding sensitive input.
-- Fiat conversion uses a fixed offline reference quote dated **December 10, 2026**; it is not live market data and should not be used as a current exchange rate.
+- The default conversion inputs are **656.34 USD per ZEC** and **464.07 KZT per USD**, labeled with demo date **2026-12-18**. Source/placeholder note: these are static offline demo placeholders; no external source is configured or independently verified, and rates are not fetched or refreshed (zero network/API calls). User-entered rates are also offline and are not independently verified; do not use these estimates for payment decisions.
+- A KZT-denominated request is converted into a ZEC amount; it is **not KZT settlement**, and no KZT is sent.
 - Z-Lens intentionally rejects `amount=0` as an application policy. This is **not** a ZIP 321 restriction; ZIP 321's amount grammar does not itself prohibit zero.
 - QR codes encode the full payment URI. Share them only with intended recipients.
 
-## Existing work and AI assistance
-
-The initial prototype was built before Build Weekend. Final bug fixes, independent protocol-vector tests, and this documentation were completed during Build Day. The project was developed by peri-ml as a solo contribution.
+## Project notes and AI assistance
 
 The declared reused libraries are Streamlit, `qrcode[pil]`, `base58`, and `mnemonic`; pytest is listed as a development dependency. The project license is MIT. `pyproject.toml` and `requirements.txt` list dependency names and versions, but do not specify their individual licenses; each dependency's upstream license and notices continue to apply.
 
-AI coding assistance (GitHub Copilot) was used during development and documentation; all code, tests, and final outputs were reviewed and verified locally.
+AI coding assistance (GitHub Copilot and Claude) was used during development and documentation; all code, tests, and final outputs were reviewed and verified locally.
 
-## Submitted version and demo
+## Project links
 
 - **Repository:** https://github.com/peri-ml/z-lens
-- **Submitted version:** v1.0 — Zcash Build Day submission; exact commit hash provided in the submission form.
-- **Demo video:** To be added before submission.
 - **Application URL:** Not applicable — runs locally/offline via CLI and Streamlit.

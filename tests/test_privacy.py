@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+import pytest
+
 from zlens.addresses import (
     AddressKind,
     AddressValidationResult,
@@ -19,6 +21,7 @@ from zlens.zip321 import Zip321ParseResult, Zip321Recipient, parse_zip321_uri
 
 SAPLING_TEST = "ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez"
 TRANSPARENT_TEST = "tmEZhbWHTpdKMw5it8YDspUXSMGQyFwovpU"
+TRANSPARENT_MAIN = "t1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs"
 TEX_MAIN = "tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte"
 
 
@@ -237,6 +240,75 @@ def test_mixed_ua_is_not_treated_as_transparent_only():
     report = analyze_zip321_privacy(parsed)
     assert report.rating == PrivacyRating.BOUNDARY_CROSSING_FLOW
     assert any("transparent receiver" in f.title.lower() for f in report.findings)
+
+
+@pytest.mark.parametrize(
+    ("transparent_address", "network"),
+    [
+        (TRANSPARENT_TEST, Network.TESTNET),
+        (TRANSPARENT_MAIN, Network.MAINNET),
+    ],
+)
+def test_mixed_ua_with_transparent_recipient_reports_cross_pool_risk(
+    transparent_address, network
+):
+    mixed_address = "u1mixedreceiver"
+    mixed_validation = AddressValidationResult(
+        address=mixed_address,
+        is_valid=True,
+        kind=AddressKind.UNIFIED_REV0,
+        network=network,
+        checksum_scheme="Bech32m",
+        checksum_verified=True,
+        validation_depth=ValidationDepth.F4JUMBLE_AND_TLV,
+        is_transparent=True,
+        is_shielded_capable=True,
+        has_transparent_receiver=True,
+        is_transparent_only=False,
+        summary="Unified Address with shielded and transparent receivers",
+    )
+    transparent_validation = AddressValidationResult(
+        address=transparent_address,
+        is_valid=True,
+        kind=AddressKind.TRANSPARENT_P2PKH,
+        network=network,
+        checksum_scheme="Base58Check",
+        checksum_verified=True,
+        validation_depth=ValidationDepth.COMPLETE_SYNTACTIC,
+        is_transparent=True,
+        is_shielded_capable=False,
+        summary="Transparent recipient",
+    )
+    parsed = Zip321ParseResult(
+        is_valid=True,
+        raw_uri=f"zcash:{mixed_address}?address.1={transparent_address}",
+        network=network,
+        recipients=[
+            Zip321Recipient(
+                0, mixed_address, mixed_validation, Decimal("0.1"), 10_000_000,
+                None, None, None, None,
+            ),
+            Zip321Recipient(
+                1, transparent_address, transparent_validation, Decimal("0.1"),
+                10_000_000, None, None, None, None,
+            ),
+        ],
+        total_zec=Decimal("0.2"),
+        total_zatoshis=20_000_000,
+    )
+
+    report = analyze_zip321_privacy(parsed)
+
+    assert report.rating == PrivacyRating.BOUNDARY_CROSSING_FLOW
+    assert any(f.severity == FindingSeverity.HIGH_RISK for f in report.findings)
+    assert any(
+        "transparent recipient address" in item.lower()
+        for item in report.hypothetical_on_chain_visible
+    )
+    assert any(
+        "embedded transparent unified address" in item.lower()
+        for item in report.hypothetical_on_chain_visible
+    )
 
 
 def test_privacy_findings_include_basis_field():

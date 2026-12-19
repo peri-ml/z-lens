@@ -227,7 +227,7 @@ def analyze_zip321_privacy(parsed: Zip321ParseResult) -> PrivacyAuditReport:
             findings=findings,
         )
 
-    if mixed_ua_recipients:
+    if mixed_ua_recipients and not transparent_recipients:
         visible = [
             "The embedded transparent receiver and exact ZEC amount may become public if the wallet selects it",
             "Shielded receiver details remain hidden if the wallet selects Orchard or Sapling",
@@ -359,16 +359,50 @@ def analyze_zip321_privacy(parsed: Zip321ParseResult) -> PrivacyAuditReport:
             findings=findings,
         )
 
-    if (confirmed_shielded_recipients or undecoded_ua_recipients) and transparent_recipients:
+    if (
+        confirmed_shielded_recipients
+        or undecoded_ua_recipients
+        or mixed_ua_recipients
+    ) and transparent_recipients:
         visible = [
             f"Transparent recipient address(es) (or P2PKH hashes for TEX) and exact ZEC amounts for {len(transparent_recipients)} transparent output(s)",
             "If bundled in a single transaction: shared block/timestamp linking the transparent outputs with the shielded spend",
             "If funded transparently: sender transparent UTXO inputs and exact amounts for every output",
         ]
+        if mixed_ua_recipients:
+            visible.extend(
+                [
+                    "Embedded transparent Unified Address receiver(s) and exact ZEC amounts may also become public if selected by the wallet",
+                    "Shielded receiver details in mixed Unified Addresses remain hidden if the wallet selects Orchard or Sapling",
+                ]
+            )
         hidden = [
             "Shielded recipient address(es) for outputs paid to shielded receivers",
             f"Encrypted memo payloads ({_MEMO_LIMIT}) attached to shielded outputs",
         ]
+        if mixed_ua_recipients:
+            ua_details = "; ".join(
+                _ua_receiver_summary(r) for r in mixed_ua_recipients
+            )
+            findings.extend(
+                [
+                    PrivacyFinding(
+                        severity=FindingSeverity.WARNING,
+                        title="Unified Address Contains a Transparent Receiver",
+                        detail=(
+                            f"{len(mixed_ua_recipients)} decoded Unified Address recipient(s) include both "
+                            "shielded and transparent receivers; wallet selection determines the actual on-chain flow."
+                        ),
+                        basis="protocol",
+                    ),
+                    PrivacyFinding(
+                        severity=FindingSeverity.INFO,
+                        title="Unified Address Receiver Selection",
+                        detail=f"Decoded receiver structure: {ua_details}.",
+                        basis="protocol",
+                    ),
+                ]
+            )
         findings.append(
             PrivacyFinding(
                 severity=FindingSeverity.HIGH_RISK,

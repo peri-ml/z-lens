@@ -2,16 +2,16 @@
 
 Published sources:
 - ZIP 321 examples: https://zips.z.cash/zip-0321
-- ZIP 316 F4Jumble and Unified Address vectors:
-  https://github.com/zcash/zcash-test-vectors/tree/master/test-vectors/json
-- ZIP 320 valid TEX vectors:
-  https://github.com/zcash/zcash-test-vectors/blob/master/test-vectors/json/zip_0320.json
+- Vendored ZIP 316 and ZIP 320 vectors: tests/data/README.md
 
 ZIP 320 links an invalid-vector JSON file that is absent from the upstream
 repository. The TEX negative cases below are therefore explicit mutations of
 published valid vectors, checked against ZIP 320's rejection requirements;
 they are not presented as upstream invalid-vector literals.
 """
+
+import json
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +23,13 @@ from zlens.addresses import (
     validate_zcash_address,
 )
 from zlens.zip321 import parse_zip321_uri
+
+VECTOR_DATA = Path(__file__).parent / "data"
+
+
+def _load_vectors(filename: str) -> list[list[object]]:
+    rows = json.loads((VECTOR_DATA / filename).read_text(encoding="utf-8"))
+    return rows[2:]
 
 
 ZIP321_SAPLING_TEST = (
@@ -70,36 +77,27 @@ ZIP321_INVALID_URIS = (
     + "?amount=1",
 )
 
-OFFICIAL_F4JUMBLE_VECTORS = (
-    (
-        "5d7a8f739a2d9e945b0ce152a8049e294c4d6e66b164939daffa2ef6ee692148"
-        "1cdd86b3cc4318d9614fc820905d042b",
-        "0304d029141b995da5387c125970673504d6c764d91ea6c082123770c7139ccd"
-        "88ee27368cd0c0921a0444c8e5858d22",
-    ),
-)
+OFFICIAL_F4JUMBLE_VECTORS = _load_vectors("f4jumble.json")
+OFFICIAL_F4JUMBLE_LONG_VECTORS = _load_vectors("f4jumble_long.json")
+OFFICIAL_UNIFIED_ADDRESS_VECTORS = _load_vectors("unified_address.json")
+OFFICIAL_UNIFIED_ADDRESS_R2_VECTORS = _load_vectors("unified_address_r2.json")
+OFFICIAL_TEX_VECTORS = _load_vectors("zip_0320.json")
 
-OFFICIAL_UNIFIED_ADDRESSES = (
-    (
-        "u1l8xunezsvhq8fgzfl7404m450nwnd76zshscn6nfys7vyz2ywyh4cc5daaq0c7q2"
-        "su5lqfh23sp7fkf3kt27ve5948mzpfdvckzaect2jtte308mkwlycj2u0eac077wu70v"
-        "qcetkxf",
-        ["p2pkh", "sapling"],
-    ),
-    (
-        "u1pg2aaph7jp8rpf6yhsza25722sg5fcn3vaca6ze27hqjw7jvvhhuxkpcg0ge9xh6"
-        "drsgdkda8qjq5chpehkcpxf87rnjryjqwymdheptpvnljqqrjqzjwkc2ma6hcq666kg"
-        "wfytxwac8eyex6ndgr6ezte66706e3vaqrd25dzvzkc69kw0jgywtd0cmq52q5lkw6"
-        "uh7hyvzjse8ksx",
-        ["p2pkh", "sapling", "orchard"],
-    ),
-)
 
-OFFICIAL_TEX_ADDRESSES = (
-    "tex10wur2u9clts5dcpu2vc6qg93uzyj7cca2xm732",
-    "tex1rkq7seu3cukjjtusde7q8xnjne93laluyvdxu7",
-    "tex1yvvrncc9czsza45pgph67g39shmxywgyvsypwn",
-)
+def _expected_ua_receivers(vector: list[object]) -> list[str]:
+    expected = [
+        kind
+        for value, kind in (
+            (vector[0], "p2pkh"),
+            (vector[1], "p2sh"),
+            (vector[2], "sapling"),
+            (vector[3], "orchard"),
+        )
+        if value is not None
+    ]
+    if vector[4] is not None:
+        expected.append(f"unknown_0x{vector[4]:02x}")
+    return expected
 
 
 @pytest.mark.parametrize("uri", ZIP321_VALID_URIS)
@@ -126,41 +124,109 @@ def test_zip321_accepts_mainnet_tex_address_from_official_zip320_vector() -> Non
     assert result.network == Network.MAINNET
 
 
-@pytest.mark.parametrize(("normal_hex", "jumbled_hex"), OFFICIAL_F4JUMBLE_VECTORS)
-def test_zip316_official_f4jumble_inverse(normal_hex: str, jumbled_hex: str) -> None:
+@pytest.mark.parametrize(
+    ("normal_hex", "jumbled_hex"),
+    OFFICIAL_F4JUMBLE_VECTORS,
+    ids=lambda value: f"len-{len(value) // 2}" if isinstance(value, str) else None,
+)
+def test_zip316_official_f4jumble_inverse(
+    normal_hex: str, jumbled_hex: str
+) -> None:
     assert f4jumble_inv(bytes.fromhex(jumbled_hex)) == bytes.fromhex(normal_hex)
 
 
-@pytest.mark.parametrize(("address", "expected_receivers"), OFFICIAL_UNIFIED_ADDRESSES)
-def test_zip316_official_unified_address_receiver_decoding(
-    address: str, expected_receivers: list[str]
+@pytest.mark.parametrize(
+    ("length", "jumbled_hash"),
+    OFFICIAL_F4JUMBLE_LONG_VECTORS,
+    ids=lambda value: f"length-{value}" if isinstance(value, int) else None,
+)
+@pytest.mark.skip(
+    reason=(
+        "The upstream long-vector fixture publishes only input length and "
+        "BLAKE2b(jumbled), not the bytes required by f4jumble_inv."
+    )
+)
+def test_zip316_official_long_f4jumble_vectors(
+    length: int, jumbled_hash: list[int]
 ) -> None:
+    assert length > 0
+    assert len(jumbled_hash) == 64
+
+
+@pytest.mark.parametrize(
+    "vector",
+    OFFICIAL_UNIFIED_ADDRESS_VECTORS,
+    ids=lambda vector: vector[6][:12],
+)
+def test_zip316_official_unified_address_receiver_decoding(
+    vector: list[object],
+) -> None:
+    address = vector[6]
     result = validate_zcash_address(address)
 
     assert result.is_valid
     assert result.kind == AddressKind.UNIFIED_REV0
     assert result.network == Network.MAINNET
     assert result.validation_depth == ValidationDepth.F4JUMBLE_AND_TLV
-    assert [receiver.kind_name for receiver in result.receivers] == expected_receivers
+    assert [receiver.kind_name for receiver in result.receivers] == _expected_ua_receivers(
+        vector
+    )
     assert len(address) > 90
 
 
-@pytest.mark.parametrize("address", OFFICIAL_TEX_ADDRESSES)
-def test_zip320_official_valid_tex_vectors(address: str) -> None:
+def test_zip316_official_vectors_include_orchard_only_and_transparent_variants() -> None:
+    assert any(
+        all(vector[index] is None for index in (0, 1, 2, 4))
+        and vector[3] is not None
+        for vector in OFFICIAL_UNIFIED_ADDRESS_VECTORS
+    )
+    assert any(
+        (vector[0] is not None or vector[1] is not None)
+        and vector[3] is not None
+        for vector in OFFICIAL_UNIFIED_ADDRESS_VECTORS
+    )
+
+
+@pytest.mark.parametrize(
+    "vector",
+    OFFICIAL_UNIFIED_ADDRESS_R2_VECTORS,
+    ids=lambda vector: vector[6][:12],
+)
+def test_zip316_official_rev2_vectors_are_explicitly_unsupported(
+    vector: list[object],
+) -> None:
+    result = validate_zcash_address(vector[6])
+
+    assert not result.is_valid
+    assert result.kind == AddressKind.UNIFIED_REV2_DRAFT
+    assert result.validation_depth == ValidationDepth.UNSUPPORTED_DRAFT
+    assert result.errors == [
+        "ZIP 316 Revision 2 (Draft) prefixes (zu/tu) are not validated as Active Revision 0 in Z-Lens MVP."
+    ]
+
+
+@pytest.mark.parametrize(
+    "vector",
+    OFFICIAL_TEX_VECTORS,
+    ids=lambda vector: vector[2],
+)
+def test_zip320_official_valid_tex_vectors(vector: list[object]) -> None:
+    address = vector[2]
     result = validate_zcash_address(address)
 
     assert result.is_valid
     assert result.kind == AddressKind.TEX
     assert result.network == Network.MAINNET
     assert result.checksum_scheme == "Bech32m"
+    assert address.startswith("tex1")
 
 
 @pytest.mark.parametrize(
     "invalid_address",
     (
-        OFFICIAL_TEX_ADDRESSES[0][:-1] + "q",
-        "tqx" + OFFICIAL_TEX_ADDRESSES[0][3:],
-        "T" + OFFICIAL_TEX_ADDRESSES[0][1:],
+        OFFICIAL_TEX_VECTORS[0][2][:-1] + "q",
+        "tqx" + OFFICIAL_TEX_VECTORS[0][2][3:],
+        "T" + OFFICIAL_TEX_VECTORS[0][2][1:],
     ),
 )
 def test_zip320_rejects_spec_invalid_variants_of_official_vectors(

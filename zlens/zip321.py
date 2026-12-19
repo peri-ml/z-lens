@@ -36,11 +36,9 @@ from zlens.memo import (
     decode_zip321_memo,
     encode_zip321_memo,
 )
-from zlens.rates import format_canonical_zec
+from zlens.rates import MAX_ZATOSHIS, MAX_ZEC_SUPPLY, format_canonical_zec
 
 ZATOSHIS_PER_ZEC = 100_000_000
-MAX_ZEC_SUPPLY = Decimal("21000000")
-MAX_ZATOSHIS = 21_000_000 * ZATOSHIS_PER_ZEC
 
 _AMOUNT_RE = re.compile(r"^[0-9]+(?:\.[0-9]{1,8})?$")
 _PARAM_INDEX_RE = re.compile(r"[1-9][0-9]{0,3}")

@@ -1,2 +1,32 @@
 [browser]
 gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#315F3B"
+backgroundColor = "#F7F8F4"
+secondaryBackgroundColor = "#EDF1E8"
+textColor = "#1B281F"
+borderColor = "#CBD4C5"
+linkColor = "#315F3B"
+baseRadius = "0.5rem"
+buttonRadius = "0.5rem"
+showWidgetBorder = true
+paddingTop = "1.5rem"
+paddingBottom = "1.5rem"
+
+[theme.light]
+primaryColor = "#315F3B"
+backgroundColor = "#F7F8F4"
+secondaryBackgroundColor = "#EDF1E8"
+textColor = "#1B281F"
+borderColor = "#CBD4C5"
+linkColor = "#315F3B"
+
+[theme.dark]
+primaryColor = "#79A982"
+backgroundColor = "#111712"
+secondaryBackgroundColor = "#1A231C"
+textColor = "#EDF4EE"
+borderColor = "#344438"
+linkColor = "#A4C9AA"

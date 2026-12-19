@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP, localcontext
 from typing import Literal, Optional
 
 _STRICT_DEC_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
@@ -12,12 +12,16 @@ _MAX_DEC_LEN = 64
 _MIN_RATE = Decimal("1e-12")
 _MAX_RATE = Decimal("1e12")
 
-DEFAULT_ZEC_USD_RATE = Decimal("876.40")
-DEFAULT_USD_KZT_RATE = Decimal("500.00")
-DEFAULT_RATE_QUOTE_DATE = "2026-12-10"
-DEFAULT_RATE_SOURCE_NOTE = "Offline reference quote; update before using for a payment."
+DEFAULT_ZEC_USD_RATE = Decimal("656.34")
+DEFAULT_USD_KZT_RATE = Decimal("464.07")
+DEFAULT_RATE_QUOTE_DATE = "2026-12-18"
+DEFAULT_RATE_SOURCE_NOTE = (
+    "Static offline placeholder values for demonstration; no external source is configured or verified. "
+    "Rates are not fetched or refreshed (zero network/API calls)."
+)
 ZATOSHIS_PER_ZEC = Decimal("100_000_000")
 MAX_ZEC_SUPPLY = Decimal("21000000")
+MAX_ZATOSHIS = int(MAX_ZEC_SUPPLY * ZATOSHIS_PER_ZEC)
 
 
 @dataclass(frozen=True)
@@ -89,13 +93,23 @@ def estimate_fiat_from_zatoshis(
         raise ValueError("zatoshis must be a non-negative integer.")
     _validate_rates(zec_usd_rate, usd_kzt_rate)
 
-    exact_zec = Decimal(zatoshis) / ZATOSHIS_PER_ZEC
-    exact_usd = exact_zec * zec_usd_rate
-    exact_kzt = exact_usd * usd_kzt_rate
+    zatoshi_value = Decimal(zatoshis)
+    precision = max(
+        64,
+        len(zatoshi_value.as_tuple().digits)
+        + len(zec_usd_rate.as_tuple().digits)
+        + len(usd_kzt_rate.as_tuple().digits)
+        + 32,
+    )
+    with localcontext() as context:
+        context.prec = precision
+        exact_zec = zatoshi_value / ZATOSHIS_PER_ZEC
+        exact_usd = exact_zec * zec_usd_rate
+        exact_kzt = exact_usd * usd_kzt_rate
 
-    zec = exact_zec.quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)
-    usd = exact_usd.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    kzt = exact_kzt.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        zec = exact_zec.quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)
+        usd = exact_usd.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        kzt = exact_kzt.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     return FiatEstimate(
         zec=zec,
@@ -249,11 +263,7 @@ def convert_fiat_or_zec_to_zec(
                 "prohibit zero."
             ),
         )
-    zec_quantized = (Decimal(zatoshis) / ZATOSHIS_PER_ZEC).quantize(
-        Decimal("0.00000001"), rounding=ROUND_DOWN
-    )
-
-    if zec_quantized > MAX_ZEC_SUPPLY:
+    if zatoshis > MAX_ZATOSHIS:
         return ZecConversionResult(
             is_valid=False,
             source_currency=currency,
@@ -264,6 +274,9 @@ def convert_fiat_or_zec_to_zec(
             kzt_amount=None,
             error="Converted ZEC exceeds the maximum 21,000,000 ZEC supply.",
         )
+    zec_quantized = (Decimal(zatoshis) / ZATOSHIS_PER_ZEC).quantize(
+        Decimal("0.00000001"), rounding=ROUND_DOWN
+    )
 
     est = estimate_fiat_from_zatoshis(
         zatoshis, zec_usd_rate=zec_usd_rate, usd_kzt_rate=usd_kzt_rate

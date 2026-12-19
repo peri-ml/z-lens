@@ -13,6 +13,7 @@ from zlens.compat import get_wallet_compatibility_notes
 from zlens.memo import decode_zip321_memo, encode_zip321_memo
 from zlens.privacy import analyze_zip321_privacy
 from zlens.rates import (
+    DEFAULT_RATE_QUOTE_DATE,
     DEFAULT_USD_KZT_RATE,
     DEFAULT_ZEC_USD_RATE,
     convert_fiat_or_zec_to_zec,
@@ -191,7 +192,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps({"is_valid": False, "errors": [secret_err]}, indent=2))
             return 1
         if args.mode == "encode":
-            enc = encode_zip321_memo(memo_val)
+            enc = encode_zip321_memo(
+                memo_val.rstrip("\r\n") if getattr(args, "stdin", False) else memo_val
+            )
             print(
                 json.dumps(
                     {
@@ -233,8 +236,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if secret_err:
             print(json.dumps({"is_valid": False, "errors": [secret_err]}, indent=2))
             return 1
-        if args.memo:
-            secret_err = detect_secret_or_mnemonic(args.memo)
+        for field_value in (args.memo, args.label, args.message):
+            if not field_value:
+                continue
+            secret_err = detect_secret_or_mnemonic(field_value)
             if secret_err:
                 print(json.dumps({"is_valid": False, "errors": [secret_err]}, indent=2))
                 return 1
@@ -302,6 +307,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "kzt": str(fiat_est.kzt_amount),
                 "zec_usd_rate": str(zec_usd),
                 "usd_kzt_rate": str(usd_kzt),
+                "is_offline_estimate": fiat_est.is_offline_estimate,
+                "quote_date": DEFAULT_RATE_QUOTE_DATE,
             },
             "conversion": conversion_payload,
             "errors": parsed.errors,

@@ -65,11 +65,52 @@ def test_cli_addr_memo_and_build_stdin(monkeypatch, capsys):
     assert memo_payload["is_valid"] is True
     assert memo_payload["decoded_text"] == "Hello Zcash"
 
+    monkeypatch.setattr("sys.stdin", type("FakeStdin", (), {"read": lambda self: "Hello Zcash\r\n"})())
+    assert main(["memo", "encode", "--stdin"]) == 0
+    memo_payload = json.loads(capsys.readouterr().out)
+    assert memo_payload["is_valid"] is True
+    assert memo_payload["encoded_base64url"] == "SGVsbG8gWmNhc2g"
+
     monkeypatch.setattr("sys.stdin", type("FakeStdin", (), {"read": lambda self: SAPLING_TEST})())
     assert main(["build", "--stdin", "--amount", "0.25"]) == 0
     build_payload = json.loads(capsys.readouterr().out)
     assert build_payload["is_valid"] is True
     assert "amount=0.25" in build_payload["uri"]
+    assert build_payload["fiat_estimate"]["is_offline_estimate"] is True
+    assert build_payload["fiat_estimate"]["quote_date"] == "2026-12-18"
+
+
+def test_cli_build_rejects_overflow_amount_without_decimal_exception(capsys):
+    rc = main(
+        [
+            "build",
+            SAPLING_TEST,
+            "--amount",
+            "100000000000000000000",
+        ]
+    )
+
+    assert rc == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["is_valid"] is False
+    assert "maximum 21,000,000 ZEC supply" in payload["errors"][0]
+
+
+def test_cli_build_rejects_secret_label_and_message(capsys):
+    for option in ("--label", "--message"):
+        rc = main(
+            [
+                "build",
+                SAPLING_TEST,
+                option,
+                "secret-extended-key-test1fakekey",
+            ]
+        )
+
+        assert rc == 1
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["is_valid"] is False
+        assert "secret" in payload["errors"][0].lower()
 
 
 def test_cli_rejects_unbounded_rate_with_clean_error(capsys):
