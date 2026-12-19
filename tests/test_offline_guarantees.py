@@ -65,5 +65,11 @@ def test_readme_documents_offline_mode_and_ai_assistance():
 
     assert "Network used: none / offline (formats & heuristics only)" in readme
     assert "GitHub Copilot and Claude" in readme
-    assert "Build Weekend" not in readme
+    assert "Before Build Weekend" in readme
+    assert "During Build Weekend" in readme
+    assert "4a005c6" in readme
+    assert "Demo video:** Pending / Not applicable" in readme
+    assert "`0` — exact semantic match" in readme
+    assert "`1` — invalid expected specification or actual URI" in readme
+    assert "`2` — mismatch or suspected tampering" in readme
     assert "To be added before submission" not in readme

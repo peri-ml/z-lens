@@ -31,7 +31,11 @@ Network used: none / offline (formats & heuristics only)
 
 Protocol-defined encoding, checksum, URI grammar, and receiver-format rules are distinguished from Z-Lens application behavior and heuristics. A successful result means the input passed the checks Z-Lens implements; it is not a guarantee of wallet behavior, receiver selection, curve-point validity, spendability, or transaction acceptance.
 
-Z-Lens makes no external address, chain, or fiat-rate lookups, and does not send address or URI inputs to an external service. In a locally run app, Streamlit holds session inputs in the local process's memory. Anyone with access to that process or screen can see them; a remotely hosted instance is visible to its operator. A generated QR code contains the payment URI and exposes its contents to anyone who scans or photographs it.
+## Privacy boundary
+
+Z-Lens makes no external address, chain, or fiat-rate lookups and sends no address or URI inputs to an external service. A local app keeps session inputs in process memory; anyone with access to the process or screen can see them. A remotely hosted instance is visible to its operator.
+
+Addresses, requested amounts, labels, and messages are plaintext in a ZIP 321 URI and its QR code. A memo is Base64URL-encoded, not encrypted, in the URI, so anyone who sees the URI or QR can decode it. Labels and messages are not written on-chain. Transparent outputs expose destination addresses and amounts publicly. Shielded outputs conceal recipient addresses and amounts from public observers, and memo contents are encrypted in the shielded note.
 
 ## Installation and running
 
@@ -93,6 +97,12 @@ To compare a trusted invoice with an untrusted payment URI, provide an expected 
 
 The diff compares recipient order, addresses, exact zatoshi amounts, and decoded memos; it is fully offline. Expected amounts are decimal ZEC strings to avoid JSON floating-point ambiguity.
 
+## `zlens diff` exit codes
+
+- `0` — exact semantic match.
+- `1` — invalid expected specification or actual URI.
+- `2` — mismatch or suspected tampering, including changed, missing, extra, or reordered recipients.
+
 ## Testing
 
 Run the complete test suite on Windows:
@@ -130,11 +140,21 @@ Reproduce the core CLI demonstration in PowerShell:
 - Z-Lens intentionally rejects `amount=0` as an application policy. This is **not** a ZIP 321 restriction; ZIP 321's amount grammar does not itself prohibit zero.
 - QR codes encode the full payment URI. Share them only with intended recipients.
 
-## Project notes and AI assistance
+## Existing work & AI assistance
 
-The declared reused libraries are Streamlit, `qrcode[pil]`, `base58`, and `mnemonic`; pytest is listed as a development dependency. The project license is MIT. `pyproject.toml` and `requirements.txt` list dependency names and versions, but do not specify their individual licenses; each dependency's upstream license and notices continue to apply.
+Before Build Weekend, the project had a CLI and Streamlit prototype for ZIP 321 URI building and inspection, Zcash address and memo tools, and privacy analysis. During Build Weekend, the prototype was hardened and extended with additional offline/privacy checks, complete official protocol-vector tests, the invoice-to-URI `diff` command, and CI. The work was contributed by peri-ml as a solo developer.
 
-AI coding assistance (GitHub Copilot and Claude) was used during development and documentation; all code, tests, and final outputs were reviewed and verified locally.
+AI disclosure: GitHub Copilot and Claude assisted with coding and documentation. The developer reviewed the changes and verified them with local tests.
+
+## Project notes
+
+- The declared reused libraries are Streamlit, `qrcode[pil]`, `base58`, and `mnemonic`; pytest is listed as a development dependency.
+- The project license is MIT. `pyproject.toml` and `requirements.txt` list dependency names and versions, but do not specify their individual licenses; each dependency's upstream license and notices continue to apply.
+
+## Submitted version & demo
+
+- **Submitted version:** commit [`4a005c6`](https://github.com/peri-ml/z-lens/commit/4a005c6ae7c541998458b2be42af28d3fc9ea77c).
+- **Demo video:** Pending / Not applicable (not rendered).
 
 ## Project links
 
