@@ -10,6 +10,12 @@ from typing import Literal, Sequence
 
 from zlens.addresses import detect_secret_or_mnemonic, validate_zcash_address
 from zlens.compat import get_wallet_compatibility_notes
+from zlens.diff import (
+    DiffInputError,
+    compare_invoice_to_uri,
+    format_diff_text,
+    invalid_diff_report,
+)
 from zlens.memo import decode_zip321_memo, encode_zip321_memo
 from zlens.privacy import analyze_zip321_privacy
 from zlens.rates import (
@@ -37,6 +43,21 @@ def _build_parser() -> argparse.ArgumentParser:
     p_inspect = sub.add_parser("inspect", help="Parse and privacy-audit a ZIP 321 URI")
     p_inspect.add_argument("uri", nargs="?", help="ZIP 321 URI (or pass --stdin)")
     p_inspect.add_argument("--stdin", action="store_true", help="Read URI from stdin instead of argv")
+
+    p_diff = sub.add_parser(
+        "diff",
+        help="Compare an expected invoice JSON spec with an actual ZIP 321 URI",
+    )
+    p_diff.add_argument(
+        "--expected",
+        help="Invoice JSON object or path to a JSON file",
+    )
+    p_diff.add_argument("--actual", help="Untrusted ZIP 321 URI to verify")
+    p_diff.add_argument(
+        "--format",
+        default="text",
+        help="Output format: text (default) or json",
+    )
 
     p_addr = sub.add_parser("addr", help="Validate a Zcash address envelope")
     p_addr.add_argument("address", nargs="?", help="Zcash address to inspect (or pass --stdin)")
@@ -81,6 +102,25 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = _build_parser()
     args = parser.parse_args(raw_args)
+
+    if args.command == "diff":
+        if args.format not in ("text", "json"):
+            report = invalid_diff_report("--format must be either 'text' or 'json'.")
+        elif args.expected is None or args.actual is None:
+            report = invalid_diff_report("--expected and --actual are required.")
+        else:
+            try:
+                report = compare_invoice_to_uri(args.expected, args.actual)
+            except DiffInputError as exc:
+                report = invalid_diff_report(str(exc))
+
+        if args.format == "json":
+            print(json.dumps(report, indent=2))
+        else:
+            print(format_diff_text(report))
+        if not report["is_valid"]:
+            return 1
+        return 0 if report["is_match"] else 2
 
     if args.command in (None, "inspect"):
         uri = sys.stdin.read().strip() if getattr(args, "stdin", False) else getattr(args, "uri", None)

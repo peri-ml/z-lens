@@ -73,6 +73,26 @@ Run the CLI and Streamlit workbench from the repository root:
 
 On macOS or Linux, use `.venv/bin/python -m zlens --help` and `.venv/bin/streamlit run app.py`.
 
+To compare a trusted invoice with an untrusted payment URI, provide an expected JSON object or a path to a JSON file:
+
+```json
+{
+  "recipients": [
+    {
+      "address": "ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez",
+      "amount": "0.25",
+      "memo": "Invoice #42"
+    }
+  ]
+}
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m zlens diff --expected .\invoice.json --actual "zcash:ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez?amount=0.25&memo=SW52b2ljZSAjNDI" --format json
+```
+
+The diff compares recipient order, addresses, exact zatoshi amounts, and decoded memos; it is fully offline. Expected amounts are decimal ZEC strings to avoid JSON floating-point ambiguity.
+
 ## Testing
 
 Run the complete test suite on Windows:
@@ -81,7 +101,7 @@ Run the complete test suite on Windows:
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-On macOS or Linux, run `.venv/bin/python -m pytest -q`. The submission suite currently reports **111 passed**, including published ZIP 321 examples, ZIP 316 Unified Address and F4Jumble vectors, and published valid ZIP 320 TEX vectors. The ZIP 320 specification links to an invalid-vector JSON file that is absent from the cited upstream repository; ZIP 320 negative cases in this suite are explicitly spec-derived mutations of published valid vectors.
+On macOS or Linux, run `.venv/bin/python -m pytest -q`. The offline suite includes published ZIP 321 examples, ZIP 316 Unified Address and F4Jumble vectors, published valid ZIP 320 TEX vectors, and CLI regression tests. The ZIP 320 specification links to an invalid-vector JSON file that is absent from the cited upstream repository; ZIP 320 negative cases in this suite are explicitly spec-derived mutations of published valid vectors.
 
 Reproduce the core CLI demonstration in PowerShell:
 
