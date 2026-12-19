@@ -623,7 +623,12 @@ with tab_build:
                 with qr_col:
                     try:
                         qr_bytes = _generate_qr_png(built_uri)
-                    except (qrcode.exceptions.DataOverflowError, ValueError) as exc:
+                    except (
+                        qrcode.exceptions.DataOverflowError,
+                        ValueError,
+                        RuntimeError,
+                        OSError,
+                    ) as exc:
                         st.warning(f"QR generation failed ({type(exc).__name__}): {exc}")
                     else:
                         st.image(

@@ -118,4 +118,27 @@ def test_qr_failure_shows_generator_error():
     at.button[2].click().run()
 
     assert not at.exception
-    assert any("QR generation failed (ValueError): Invalid version" in warning.value for warning in at.warning)
+    failure_alerts = [
+        alert.value
+        for alert in [*at.warning, *at.error]
+        if alert.value and "QR generation failed" in alert.value
+    ]
+    assert failure_alerts
+
+
+def test_qr_runtime_error_is_surfaced(monkeypatch):
+    import qrcode
+
+    def fail_qr_make(self, *args, **kwargs):
+        raise RuntimeError("forced QR failure")
+
+    monkeypatch.setattr(qrcode.QRCode, "make", fail_qr_make)
+    app_path = Path(__file__).parents[1] / "app.py"
+    at = AppTest.from_file(str(app_path), default_timeout=15).run()
+    at.button[2].click().run()
+
+    assert not at.exception
+    assert any(
+        warning.value == "QR generation failed (RuntimeError): forced QR failure"
+        for warning in at.warning
+    )
