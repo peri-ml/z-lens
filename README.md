@@ -153,9 +153,9 @@ AI disclosure: GitHub Copilot and Claude assisted with coding and documentation.
 
 ## Submitted version & demo
 
-- **Submitted version:** commit [`4a005c6`](https://github.com/peri-ml/z-lens/commit/4a005c6ae7c541998458b2be42af28d3fc9ea77c).
-- **Demo video:** Pending / Not applicable (not rendered).
-
+- **Submitted version:** commit `6d624c73dde613068c70f133d12084b486685719`
+- **Demo video:** https://t.me/zcashkz/595/1572
+- **Testnet verification:** Zcash Testnet on Zingo PC (`0.1 TAZ`, TXID `dcad5f18...1164862b`, memo `zlens-testnet-check-01`)
 ## Project links
 
 - **Repository:** https://github.com/peri-ml/z-lens
